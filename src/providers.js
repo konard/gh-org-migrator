@@ -114,7 +114,11 @@ export function endpoint(config, transport) {
     if (bb)
       return (await list("/repositories/" + key)).map((r) => validPart(r.slug));
     if (gf) {
-      rows = await list(config.mine ? "/project/my" : "/project", { q: owner });
+      rows = config.mine
+        ? await list("/project/my")
+        : user
+          ? await list("/user/" + key + "/projects")
+          : await list("/project", { q: owner });
       return rows
         .filter(
           (r) =>

@@ -235,3 +235,48 @@ test("Radicle HTTP delegate discovery, issue comments and patch revisions", asyn
   assert.equal(data.records[0].comments[0].body, "reply");
   assert.equal(data.records[1].raw.revisions[0].reviews[0].id, "r");
 });
+
+test("GitFlic preserves nested review notes and uses authenticated actor identity", async () => {
+  const hal = (...entries) => ({ _embedded: { list: entries } });
+  const { host, calls } = fixture({ provider: "gitflic", kind: "user" }, [
+    hal({ alias: "demo", owner: { alias: "dev" } }),
+    { id: "self" },
+    hal({
+      rootNote: { uuid: "first", message: "body" },
+      replies: [{ uuid: "reply", message: "answer" }],
+    }),
+    {},
+  ]);
+  assert.deepEqual(await host.discover(), ["demo"]);
+  const api = host.tracker("demo", {});
+  assert.equal(await api.me(), "self");
+  const parent = { type: "pull", number: 3 };
+  const notes = await api.comments(parent);
+  assert.deepEqual(
+    notes.map((r) => [r.number, r.body]),
+    [
+      ["first", "body"],
+      ["reply", "answer"],
+    ],
+  );
+  await api.removeComment(parent, notes[1]);
+  assert.equal(calls[0].url.pathname, "/user/dev/projects");
+  assert.equal(calls[1].url.pathname, "/user/me");
+  assert.equal(
+    calls[3].url.pathname,
+    "/project/dev/demo/merge-request/3/discussions/delete/reply",
+  );
+});
+
+test("GitHub deletes a confirmed duplicate by its global ID and propagates GraphQL errors", async () => {
+  const { host, calls } = fixture({ provider: "github" }, [
+    { data: { deleteIssue: { clientMutationId: null } } },
+    { errors: [{ message: "forbidden" }] },
+  ]);
+  const api = host.tracker("demo", {});
+  const issue = { type: "issue", number: 1, raw: { node_id: "node-1" } };
+  await api.remove(issue);
+  assert.equal(calls[0].url.pathname, "/graphql");
+  assert.deepEqual(calls[0].body.variables, { id: "node-1" });
+  await assert.rejects(api.remove(issue), /refused/);
+});

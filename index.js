@@ -106,7 +106,10 @@ async function once(config, from, to, plan, log) {
     extraRefs,
   });
   git.update();
-  const defaultBranch = data.repo.default_branch ?? data.repo.mainbranch?.name;
+  const defaultBranch =
+    data.repo.default_branch ??
+    data.repo.defaultBranch ??
+    data.repo.mainbranch?.name;
   if (
     !dryRun &&
     (created || exact) &&
