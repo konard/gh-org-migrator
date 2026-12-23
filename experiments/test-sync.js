@@ -122,6 +122,7 @@ test("real Git and mocked GitHub to Forgejo sync creates once, records a snapsho
         return Response.json(row);
       }
     }
+    if (route === "/user") return Response.json({ id: 5 });
     if (route === "/repos/dev/one")
       return Response.json({ name: "one", private: true });
     if (route === "/repos/dev/two")

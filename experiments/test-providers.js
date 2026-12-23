@@ -319,3 +319,13 @@ test("Azure Repos reads full PR descriptions, threads and linked work items only
   assert.equal(calls[7].body.status, "abandoned");
   assert.deepEqual(await api.comment(pr, "message"), { id: "1/2" });
 });
+
+test("a host ignoring pagination cannot produce an unbounded inventory", async () => {
+  const page = Array.from({ length: 50 }, (_, i) => ({
+    name: "r" + i,
+    owner: { login: "dev" },
+  }));
+  const { host, calls } = fixture({ provider: "github" }, [page, page]);
+  await assert.rejects(host.discover(), /Repeated page/);
+  assert.equal(calls.length, 2);
+});

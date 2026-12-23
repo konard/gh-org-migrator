@@ -1,3 +1,4 @@
+import { digest } from "./git.js";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export function client(
@@ -90,6 +91,7 @@ export function client(
       url.searchParams.set(k, v);
     const seen = new Set();
     const rows = [];
+    const pages = new Set();
     while (url) {
       if (seen.has(url.href)) throw Error(`Pagination loop at ${path}`);
       seen.add(url.href);
@@ -104,6 +106,11 @@ export function client(
             : null;
       if (!Array.isArray(page))
         throw Error(`Unexpected list response at ${path}`);
+      // Some installations ignore the page parameter. Never treat a
+      // repeating response as a complete inventory or grow without bound.
+      const hash = digest(page);
+      if (pages.has(hash)) throw Error(`Repeated page at ${path}`);
+      pages.add(hash);
       rows.push(...page);
       const next =
         headers.get("link")?.match(/<([^>]+)>;\s*rel="?next"?/)?.[1] ??

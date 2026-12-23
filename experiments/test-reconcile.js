@@ -209,3 +209,13 @@ test("do not remove a duplicate comment with a reaction", async () => {
   await run({ autoFix: true });
   assert.equal(notes.get(1).length, 2);
 });
+
+test("a foreign copy of a marker must never attract mirrored comments", async () => {
+  const { run, source, items, notes } = fixture();
+  await run();
+  items[0].raw = { user: { id: 99 } };
+  source.comments = [{ number: 42, body: "reply" }];
+  await run({ autoFix: true });
+  assert.equal(notes.size, 0);
+  assert.equal(items.length, 1);
+});

@@ -220,6 +220,10 @@ export async function reconcile({
           if (!dryRun) await api.remove(copy);
         }
     }
+    if (current && !owned(current.raw, await me())) {
+      actions.push("preserve foreign " + label);
+      continue;
+    }
     if (!current) {
       if (kind === "issue" && !api.issueEnabled) {
         actions.push("archive only " + label);
