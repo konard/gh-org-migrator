@@ -10,16 +10,33 @@ const originalSetTimeout = globalThis.setTimeout;
 
 // Skip the CLI's production throttling while retaining other timer behavior.
 globalThis.setTimeout = (callback, delay, ...args) =>
-  originalSetTimeout(callback, [3000, 30000, 60000].includes(delay) ? 0 : delay, ...args);
+  originalSetTimeout(
+    callback,
+    [3000, 30000, 60000].includes(delay) ? 0 : delay,
+    ...args,
+  );
 
 axios.defaults.adapter = async (config) => {
-  assert.equal(config.headers.get("Authorization"), "token fixture-access-token");
+  assert.equal(
+    config.headers.get("Authorization"),
+    "token fixture-access-token",
+  );
   const payload = config.data ? JSON.parse(config.data) : undefined;
-  requests.push({ method: config.method, url: config.url, ...(payload && { payload }) });
+  requests.push({
+    method: config.method,
+    url: config.url,
+    ...(payload && { payload }),
+  });
   fs.writeFileSync(process.env.GITFLIC_TEST_REQUESTS, JSON.stringify(requests));
 
   const respond = (status, data) => {
-    const response = { status, data, statusText: String(status), config, headers: {} };
+    const response = {
+      status,
+      data,
+      statusText: String(status),
+      config,
+      headers: {},
+    };
     if (!config.validateStatus(status)) {
       const error = new axios.AxiosError(
         `Request failed with status code ${status}`,
@@ -28,18 +45,25 @@ axios.defaults.adapter = async (config) => {
         undefined,
         response,
       );
-      if (scenario === "response-only-404" && status === 404) delete error.status;
+      if (scenario === "response-only-404" && status === 404)
+        delete error.status;
       throw error;
     }
     return response;
   };
 
   if (scenario === "network-error") {
-    throw new axios.AxiosError("Fixture network failure", axios.AxiosError.ERR_NETWORK, config);
+    throw new axios.AxiosError(
+      "Fixture network failure",
+      axios.AxiosError.ERR_NETWORK,
+      config,
+    );
   }
 
   if (config.method === "get") {
-    assert.ok(config.url.startsWith("https://api.gitflic.ru/project/link-foundation/"));
+    assert.ok(
+      config.url.startsWith("https://api.gitflic.ru/project/link-foundation/"),
+    );
     if (scenario === "lookup-forbidden") {
       return respond(403, { detail: "Fixture access denied" });
     }
@@ -57,10 +81,15 @@ axios.defaults.adapter = async (config) => {
   // https://docs.gitflic.ru/latest/en/project/project_create/
   const validName = /^[a-zа-яё0-9_-]+$/i;
   if (!validName.test(payload.title) || !validName.test(payload.alias)) {
-    return respond(422, { detail: "Title and alias contain unsupported characters" });
+    return respond(422, {
+      detail: "Title and alias contain unsupported characters",
+    });
   }
   if (scenario === "creation-validation") {
-    return respond(422, { detail: "Fixture validation failure", field: "ownerAlias" });
+    return respond(422, {
+      detail: "Fixture validation failure",
+      field: "ownerAlias",
+    });
   }
   const project = { ...payload, id: `fixture-project-${projects.size}` };
   projects.set(payload.alias, project);

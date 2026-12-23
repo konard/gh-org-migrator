@@ -7,7 +7,8 @@ import { gitFlicifyRepositoryName, readJSON, sleep } from "./lib.js";
 
 config();
 
-const { GITFLIC_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITFLIC_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITFLIC_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -30,7 +31,7 @@ async function repositoryExists(repositoryName) {
       `${GITFLIC_API_URL}/project/${TARGET_ORGANIZATION}/${updatedName}`,
       {
         headers: { Authorization: `token ${GITFLIC_ACCESS_TOKEN}` },
-      }
+      },
     );
     await sleep(checkRepositoryIntervalMs);
     const repository = response.data;
@@ -70,16 +71,14 @@ async function createRepository(repo) {
       console.error("Request Payload:");
       console.error(JSON.stringify(payload, null, 2));
     }
-    const response = await axios.post(
-      `${GITFLIC_API_URL}/project`,
-      payload,
-      {
-        headers: {
-          Authorization: `token ${GITFLIC_ACCESS_TOKEN}`,
-        },
-      }
+    const response = await axios.post(`${GITFLIC_API_URL}/project`, payload, {
+      headers: {
+        Authorization: `token ${GITFLIC_ACCESS_TOKEN}`,
+      },
+    });
+    console.log(
+      `Repository ${updatedName} in organization ${TARGET_ORGANIZATION} on GitFlic is created.`,
     );
-    console.log(`Repository ${updatedName} in organization ${TARGET_ORGANIZATION} on GitFlic is created.`);
     await sleep(defaultIntervalMs);
     return response.data;
   } catch (error) {
@@ -87,7 +86,10 @@ async function createRepository(repo) {
 
     if (error.response) {
       console.error("Response status:", error.response.status);
-      console.error("Response data:", JSON.stringify(error.response.data, null, 2));
+      console.error(
+        "Response data:",
+        JSON.stringify(error.response.data, null, 2),
+      );
     }
 
     process.exit(1);

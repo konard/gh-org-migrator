@@ -7,7 +7,8 @@ import { readJSON, sleep } from "./lib.js";
 
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -60,11 +61,15 @@ export async function createRepository(repo) {
       has_wiki: repo.has_wiki,
       has_downloads: repo.has_downloads,
     });
-    console.log(`Repository ${repo.name} in organization ${TARGET_ORGANIZATION} on GitHub is created.`);
+    console.log(
+      `Repository ${repo.name} in organization ${TARGET_ORGANIZATION} on GitHub is created.`,
+    );
     await sleep(defaultIntervalMs);
     return response.data;
   } catch (error) {
-    console.error(`Error creating repository ${repo.name} on GitHub: ${error.message}`);
+    console.error(
+      `Error creating repository ${repo.name} on GitHub: ${error.message}`,
+    );
     process.exit(1);
   }
 }
@@ -76,7 +81,9 @@ export async function pushAllRepositories(repos) {
     if (!exists) {
       await createRepository(repo);
     } else {
-      console.log(`Repository ${repositoryName} already exists on GitHub. Skipping creation.`);
+      console.log(
+        `Repository ${repositoryName} already exists on GitHub. Skipping creation.`,
+      );
     }
   }
 }

@@ -31,7 +31,9 @@ function runMigration(script, answers) {
       env.REAL_GIT_PATH = env.PATH;
       env.PATH = directory + path.delimiter + env.PATH;
       // Let fetch and the first branch succeed, then fail two pulls on main.
-      fs.writeFileSync(path.join(directory, "git"), `#!/bin/sh
+      fs.writeFileSync(
+        path.join(directory, "git"),
+        `#!/bin/sh
 export PATH="$REAL_GIT_PATH"
 if [ "$1" = pull ] && [ "$(git branch --show-current)" = main ]; then
   echo pull >> "$PUSH_TEST_PROMPTS.attempts"
@@ -41,17 +43,30 @@ if [ "$1" = pull ] && [ "$(git branch --show-current)" = main ]; then
   fi
 fi
 exec git "$@"
-`, { mode: 0o755 });
+`,
+        { mode: 0o755 },
+      );
     },
     inspect({ env, git, source, targets }) {
       const log = env.PUSH_TEST_PROMPTS;
       const tip = (repo) => git(["rev-parse", "main"], repo);
-      const target = script.includes("gitflic") ? targets.gitflic(name) : targets.github(name);
+      const target = script.includes("gitflic")
+        ? targets.gitflic(name)
+        : targets.github(name);
       return {
-        prompts: fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse) : [],
-        attempts: fs.existsSync(log + ".attempts") ? fs.readFileSync(log + ".attempts", "utf8").trim().split("\n").length : 0,
+        prompts: fs.existsSync(log)
+          ? fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
+          : [],
+        attempts: fs.existsSync(log + ".attempts")
+          ? fs
+              .readFileSync(log + ".attempts", "utf8")
+              .trim()
+              .split("\n").length
+          : 0,
         sourceTip: tip(source(name)),
-        targetTip: git(["branch", "--list", "main"], target) ? tip(target) : null,
+        targetTip: git(["branch", "--list", "main"], target)
+          ? tip(target)
+          : null,
       };
     },
   });
@@ -64,14 +79,23 @@ for (const [platform, script] of [
   test(`${platform} stops before pushing any branch or tag when a pull retry is declined`, () => {
     const result = runMigration(script, [false]);
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stdout, /Pulled latest changes for branch: documentation\/upgrade_readme/);
-    assert.match(result.stderr, /Error pulling latest changes for branch: main: .*Couldn't connect to server/);
+    assert.match(
+      result.stdout,
+      /Pulled latest changes for branch: documentation\/upgrade_readme/,
+    );
+    assert.match(
+      result.stderr,
+      /Error pulling latest changes for branch: main: .*Couldn't connect to server/,
+    );
     assert.equal(result.attempts, 1);
     assert.equal(result.prompts.length, 1);
     assert.equal(result.prompts[0].question.default, false);
     assert.match(result.prompts[0].question.message, /main/);
     assert.deepEqual(result[platform + "Refs"][name], []);
-    assert.doesNotMatch(result.stdout, /pushed successfully|Data uploading completed/);
+    assert.doesNotMatch(
+      result.stdout,
+      /pushed successfully|Data uploading completed/,
+    );
   });
 
   test(`${platform} retries the failed pull until the latest source tip can be pushed`, () => {
@@ -81,7 +105,9 @@ for (const [platform, script] of [
     assert.equal(result.prompts.length, 2);
     assert.equal(result.targetTip, result.sourceTip);
     assert.deepEqual(result[platform + "Refs"][name], [
-      `refs/heads/${feature}`, "refs/heads/main", "refs/tags/v1",
+      `refs/heads/${feature}`,
+      "refs/heads/main",
+      "refs/tags/v1",
     ]);
     assert.match(result.stdout, /Data uploading completed/);
   });

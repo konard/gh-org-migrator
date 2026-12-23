@@ -11,7 +11,19 @@ import { simpleGit } from "simple-git";
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "simple-git-cwd-"));
 try {
   execFileSync("git", ["init", "-q", "-b", "probe-branch", directory]);
-  execFileSync("git", ["-C", directory, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "probe"]);
+  execFileSync("git", [
+    "-C",
+    directory,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@e",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "probe",
+  ]);
   const git = simpleGit();
   await git.cwd(directory).fetch(["--all"]);
   const branches = await git.branchLocal();

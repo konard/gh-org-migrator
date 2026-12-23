@@ -19,7 +19,8 @@ const cache = createCache(
 // Load environment variables
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -88,8 +89,12 @@ export async function getCachedIssues(repositoryName) {
 export async function issueExists(repositoryName, title, body) {
   try {
     const issues = await getCachedIssues(repositoryName);
-    return issues.some((i) => !i.pull_request && i.title === title &&
-      (i.body || "").trim() === (body || "").trim());
+    return issues.some(
+      (i) =>
+        !i.pull_request &&
+        i.title === title &&
+        (i.body || "").trim() === (body || "").trim(),
+    );
   } catch (error) {
     console.error(
       `Error checking issue "${title}" in repository ${repositoryName}: ${error.message}`,
@@ -170,7 +175,10 @@ export async function createIssues(repositoryName, issues) {
 export async function pushIssuesForAllRepositories(repos) {
   for (const repo of repos) {
     const repositoryName = repo.name;
-    const issuesFilePath = path.join(INPUT_DIR, `${repositoryName}.issues.json`);
+    const issuesFilePath = path.join(
+      INPUT_DIR,
+      `${repositoryName}.issues.json`,
+    );
     const issues = readJSON(issuesFilePath);
     await createIssues(repositoryName, issues);
   }

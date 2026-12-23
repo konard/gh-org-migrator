@@ -11,7 +11,8 @@ import { sleep, readJSON, gitFlicifyRepositoryName } from "./lib.js";
 // Load environment variables
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -23,7 +24,13 @@ if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
 // Keep Git diagnostics stable for source pull recovery across locales.
 // Keep diagnostic matching stable without passing arbitrary Git overrides.
 process.env.LC_ALL = "C";
-const git = simpleGit({ allowEnvironment: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT"] });
+const git = simpleGit({
+  allowEnvironment: [
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_TERMINAL_PROMPT",
+  ],
+});
 
 // Path to the input data directory
 const INPUT_DIR = path.join(process.cwd(), "data", SOURCE_ORGANIZATION);
@@ -148,7 +155,9 @@ async function pushRepository(repositoryName) {
     // Empty repositories have no commits to push, and git refuses to push
     // nothing ("There is no tracking information", "No refs in common").
     if (await isEmptyRepository(repoDir)) {
-      console.log(`Repository ${updatedRepositoryName} is empty, nothing to push.`);
+      console.log(
+        `Repository ${updatedRepositoryName} is empty, nothing to push.`,
+      );
       return;
     }
 

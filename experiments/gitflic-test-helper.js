@@ -13,10 +13,12 @@ export const issueRepository = {
   language: "TypeScript",
 };
 
-export const issueEraScript = () => execFileSync(
-  "git", ["show", `${issueEraCommit}:js/push-repositories-to-gitflic.js`],
-  { cwd: repositoryDir, encoding: "utf8" },
-);
+export const issueEraScript = () =>
+  execFileSync(
+    "git",
+    ["show", `${issueEraCommit}:js/push-repositories-to-gitflic.js`],
+    { cwd: repositoryDir, encoding: "utf8" },
+  );
 
 export function runGitFlicCLI({
   repos = [issueRepository],
@@ -29,40 +31,60 @@ export function runGitFlicCLI({
   try {
     const dataDir = path.join(directory, "data", "deep-foundation");
     fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(path.join(dataDir, "org.repos.json"), JSON.stringify(repos));
+    fs.writeFileSync(
+      path.join(dataDir, "org.repos.json"),
+      JSON.stringify(repos),
+    );
     const requestsFile = path.join(directory, "requests.json");
     fs.writeFileSync(requestsFile, "[]");
 
-    let entrypoint = path.join(repositoryDir, "push-repositories-to-gitflic.js");
+    let entrypoint = path.join(
+      repositoryDir,
+      "push-repositories-to-gitflic.js",
+    );
     if (scriptSource) {
       entrypoint = path.join(directory, "historical-script.mjs");
       fs.writeFileSync(entrypoint, scriptSource);
-      fs.symlinkSync(path.join(repositoryDir, "node_modules"), path.join(directory, "node_modules"));
+      fs.symlinkSync(
+        path.join(repositoryDir, "node_modules"),
+        path.join(directory, "node_modules"),
+      );
       // The historical script only uses readJSON and sleep, which are unchanged.
-      fs.symlinkSync(path.join(repositoryDir, "lib.js"), path.join(directory, "lib.js"));
+      fs.symlinkSync(
+        path.join(repositoryDir, "lib.js"),
+        path.join(directory, "lib.js"),
+      );
     }
 
-    const result = spawnSync(process.execPath, [
-      "--import", path.join(repositoryDir, "experiments", "gitflic-api-fixture.js"),
-      entrypoint,
-    ], {
-      cwd: directory,
-      encoding: "utf8",
-      timeout: 10000,
-      maxBuffer: 1024 * 1024,
-      env: {
-        ...process.env,
-        GITFLIC_ACCESS_TOKEN: "fixture-access-token",
-        SOURCE_ORGANIZATION: "deep-foundation",
-        TARGET_ORGANIZATION: "link-foundation",
-        GITFLIC_DEBUG: debug ? "1" : "0",
-        GITFLIC_TEST_SCENARIO: scenario,
-        GITFLIC_TEST_EXISTING_ALIAS: existingAlias,
-        GITFLIC_TEST_REQUESTS: requestsFile,
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        path.join(repositoryDir, "experiments", "gitflic-api-fixture.js"),
+        entrypoint,
+      ],
+      {
+        cwd: directory,
+        encoding: "utf8",
+        timeout: 10000,
+        maxBuffer: 1024 * 1024,
+        env: {
+          ...process.env,
+          GITFLIC_ACCESS_TOKEN: "fixture-access-token",
+          SOURCE_ORGANIZATION: "deep-foundation",
+          TARGET_ORGANIZATION: "link-foundation",
+          GITFLIC_DEBUG: debug ? "1" : "0",
+          GITFLIC_TEST_SCENARIO: scenario,
+          GITFLIC_TEST_EXISTING_ALIAS: existingAlias,
+          GITFLIC_TEST_REQUESTS: requestsFile,
+        },
       },
-    });
+    );
     if (result.error) throw result.error;
-    return { ...result, requests: JSON.parse(fs.readFileSync(requestsFile, "utf8")) };
+    return {
+      ...result,
+      requests: JSON.parse(fs.readFileSync(requestsFile, "utf8")),
+    };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

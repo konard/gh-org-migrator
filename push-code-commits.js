@@ -5,13 +5,17 @@ import path from "path";
 import { config } from "dotenv";
 import { simpleGit } from "simple-git";
 import inquirer from "inquirer";
-import { pullSourceBranch, pullAndMergeOriginBranch } from "./pull-source-branch.js";
+import {
+  pullSourceBranch,
+  pullAndMergeOriginBranch,
+} from "./pull-source-branch.js";
 import { sleep, readJSON } from "./lib.js";
 
 // Load environment variables
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -23,7 +27,13 @@ if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
 // Keep Git diagnostics stable for source pull recovery across locales.
 // Keep diagnostic matching stable without passing arbitrary Git overrides.
 process.env.LC_ALL = "C";
-const git = simpleGit({ allowEnvironment: ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT"] });
+const git = simpleGit({
+  allowEnvironment: [
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_TERMINAL_PROMPT",
+  ],
+});
 
 // Path to the input data directory
 const INPUT_DIR = path.join(process.cwd(), "data", SOURCE_ORGANIZATION);
@@ -105,7 +115,9 @@ export async function pushAllLocalBranches(repoDir) {
           `Error pushing latest changes for branch: ${branchName}: ${error.message}`,
         );
         const needsSynchronization =
-          /\[rejected\]\s+\((?:non-fast-forward|fetch first)\)/.test(error.message);
+          /\[rejected\]\s+\((?:non-fast-forward|fetch first)\)/.test(
+            error.message,
+          );
         const { confirm } = await inquirer.prompt([
           {
             type: "confirm",
