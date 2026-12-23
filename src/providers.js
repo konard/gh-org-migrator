@@ -1,5 +1,6 @@
 import { gitFlicifyRepositoryName } from "../lib.js";
 import { client } from "./http.js";
+import { radicle } from "./radicle.js";
 import { tracker } from "./tracker.js";
 
 // A profile selects transport defaults. Self-hosted installations can override
@@ -24,6 +25,14 @@ const profiles = {
   sourceforge: ["git", "git.code.sf.net"],
   crada: ["git", null],
   radicle: ["git", null],
+  "radicle-http": ["radicle", null, "/api/v1"],
+  "azure-devops": ["git", "dev.azure.com"],
+  "aws-codecommit": ["git", null],
+  "gitlab-jihu": ["gitlab", "jihulab.com", "/api/v4"],
+  gitlink: ["git", "www.gitlink.org.cn"],
+  moshub: ["gitlab", "hub.mos.ru", "/api/v4"],
+  gogs: ["forgejo", null, "/api/v1"],
+  "gitlab-self-managed": ["gitlab", null, "/api/v4"],
   "git-ssb": ["git", null],
   "git-bug": ["git", null],
   git: ["git", null],
@@ -51,7 +60,8 @@ export function endpoint(config, transport) {
   if (!Object.values(profiles).some(([d]) => d === dialect))
     throw Error("Unsupported API dialect");
   const owner = config.owner;
-  for (const part of owner.split("/")) validPart(part);
+  if (dialect !== "radicle")
+    for (const part of owner.split("/")) validPart(part);
   const user = config.kind === "user";
   if (!user && config.kind !== "org") throw Error("kind must be user or org");
   const web = config.web?.replace(/\/$/, "") ?? (host && "https://" + host);
@@ -66,6 +76,7 @@ export function endpoint(config, transport) {
       (suffix.startsWith("/") ? web && web + suffix : !config.web && suffix));
   if (!gitOnly && !api) throw Error("Set api for custom hosts");
   const http = !gitOnly && client({ ...config, api, dialect }, transport);
+  if (dialect === "radicle") return radicle(config, http, validPart);
   const key = enc(owner);
   function path(name) {
     validPart(name);
@@ -189,6 +200,11 @@ export function endpoint(config, transport) {
         .replaceAll("{owner}", () => owner)
         .replaceAll("{repo}", () => name);
     if (!web) throw Error("Provide git URL or template");
+    if (config.provider === "azure-devops")
+      return web + "/" + owner + "/_git/" + name;
+    if (config.provider === "sourceforge")
+      return web + "/p/" + owner + "/" + name;
+    if (config.provider === "sourcehut") return web + "/" + owner + "/" + name;
     return `${web}/${gf ? "project/" : ""}${owner}/${name}.git`;
   }
   return {

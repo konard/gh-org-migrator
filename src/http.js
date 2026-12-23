@@ -75,11 +75,17 @@ export function client(
       bb = dialect === "bitbucket";
     const limit = 50;
     let url = new URL(api.replace(/\/$/, "") + path);
-    const params = flic
-      ? { size: limit, page: 0 }
-      : bb
-        ? { pagelen: limit }
-        : { [dialect === "forgejo" ? "limit" : "per_page"]: limit, page: 1 };
+    const params =
+      dialect === "radicle"
+        ? { perPage: limit, page: 0 }
+        : flic
+          ? { size: limit, page: 0 }
+          : bb
+            ? { pagelen: limit }
+            : {
+                [dialect === "forgejo" ? "limit" : "per_page"]: limit,
+                page: 1,
+              };
     for (const [k, v] of Object.entries({ ...params, ...query }))
       url.searchParams.set(k, v);
     const seen = new Set();

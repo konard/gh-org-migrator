@@ -178,3 +178,60 @@ test("Bitbucket Cloud follows next and enumerates all pull states", async () => 
   await host.tracker("a", { has_issues: false }).items();
   assert.equal(calls[4].url.searchParams.get("state"), "DECLINED");
 });
+
+test("Radicle HTTP delegate discovery, issue comments and patch revisions", async () => {
+  const project = {
+    rid: "rad:z1234",
+    visibility: { type: "public" },
+    payloads: { "xyz.radicle.project": { data: { name: "code" } } },
+  };
+  const common = {
+    author: { alias: "user" },
+    title: "Title",
+    state: { status: "closed" },
+  };
+  const { host, calls } = fixture(
+    {
+      provider: "radicle-http",
+      web: "https://seed.example",
+      owner: "did:key:z123",
+    },
+    [
+      [project],
+      project,
+      [
+        {
+          ...common,
+          id: "i",
+          discussion: [
+            { body: "initial" },
+            { author: common.author, id: "ok", body: "reply" },
+          ],
+        },
+      ],
+      [
+        {
+          ...common,
+          id: "p",
+          revisions: [
+            {
+              oid: "head",
+              base: "main",
+              description: "fix",
+              discussions: [],
+              reviews: [{ id: "r" }],
+            },
+          ],
+        },
+      ],
+    ],
+  );
+  assert.deepEqual(await host.discover(), ["code"]);
+  assert.equal(host.url("code"), "https://seed.example/rad:z1234.git");
+  assert.equal((await host.lookup("code")).private, false);
+  const data = await host.tracker("code").read();
+  assert.equal(calls[2].url.searchParams.get("page"), "0");
+  assert.equal(calls[3].url.searchParams.get("status"), "all");
+  assert.equal(data.records[0].comments[0].body, "reply");
+  assert.equal(data.records[1].raw.revisions[0].reviews[0].id, "r");
+});

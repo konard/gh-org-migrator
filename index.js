@@ -113,6 +113,10 @@ export async function sync(config, { transport, log = console.log } = {}) {
     );
   const from = endpoint({ ...config.source, debug: config.debug }, transport);
   const to = endpoint({ ...config.target, debug: config.debug }, transport);
+  if (to.dialect === "radicle")
+    throw Error(
+      "radicle-httpd is read-only. Use a radicle remote helper and archiveBranch as target",
+    );
   const plans = mappings(await from.discover(), from, to, config);
   if (!plans.length) throw Error("No source repositories discovered");
   const failures = [];
