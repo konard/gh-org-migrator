@@ -12,7 +12,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "test": "node test-lib.js && node --test experiments/test-gitflic-creation.js experiments/test-push-code-commits.js experiments/test-push-fix.js experiments/test-pull-error-handling.js experiments/test-pull-divergence.js"
+    "test": "node test-lib.js && node --test --test-concurrency=1 experiments/test-*.js"
   },
   "dependencies": {
     "@octokit/rest": "^21.0.1",
