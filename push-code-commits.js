@@ -5,6 +5,7 @@ import path from "path";
 import { config } from "dotenv";
 import simpleGit from "simple-git";
 import inquirer from "inquirer";
+import { pullSourceBranch } from "./pull-source-branch.js";
 import { sleep, readJSON } from "./lib.js";
 
 // Load environment variables
@@ -67,21 +68,7 @@ export async function pullAllLocalBranches(repoDir) {
   const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branch of localBranches.all) {
     await git.cwd(repoDir).checkout(branch);
-    try {
-      await git
-        .cwd(repoDir)
-        .pull("origin", branch, { "--ff-only": null, "--no-rebase": null });
-      console.log(`Pulled latest changes for branch: ${branch}`);
-    } catch (error) {
-      console.error(
-        `Error pulling latest changes for branch: ${branch}: ${error.message}`,
-      );
-      // A previous target merge can leave the clone ahead of the source. Merge
-      // later source commits too, rather than silently omitting them from pushes.
-      if (/Not possible to fast-forward/i.test(error.message)) {
-        await pullAndMergeOriginBranch(repoDir, branch);
-      }
-    }
+    await pullSourceBranch(git, repoDir, branch, pullAndMergeOriginBranch);
   }
 }
 

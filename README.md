@@ -115,6 +115,12 @@ node push-code-commits.js > >(tee -a push-code-commits.stdout.log.txt) 2> >(tee 
 Empty source repositories have no commits to push, so they are reported as
 empty and skipped.
 
+Both the GitHub and GitFlic commands pull all branches before pushing any
+branches or tags for that repository. If a source pull loses its connection,
+restore connectivity and confirm the retry for that branch. Declining (the
+default) stops the migration with exit code 1 and leaves the destination
+repository unchanged.
+
 When Git rejects a branch push with `non-fast-forward` or `fetch first`, the
 retry prompt offers to pull and merge that same branch from the target `origin`.
 Accepting fast-forwards a behind branch or merges divergent histories while

@@ -5,6 +5,7 @@ import path from "path";
 import { config } from "dotenv";
 import simpleGit from "simple-git";
 import inquirer from "inquirer";
+import { pullSourceBranch } from "./pull-source-branch.js";
 import { sleep, readJSON, gitFlicifyRepositoryName } from "./lib.js";
 
 // Load environment variables
@@ -67,16 +68,7 @@ async function pullAllLocalBranches(repoDir) {
   const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branch of localBranches.all) {
     await git.cwd(repoDir).checkout(branch);
-    try {
-      await git
-        .cwd(repoDir)
-        .pull({ "--ff-only": null, "--strategy-option": "theirs" });
-      console.log(`Pulled latest changes for branch: ${branch}`);
-    } catch (error) {
-      console.error(
-        `Error pulling latest changes for branch: ${branch}: ${error.message}`,
-      );
-    }
+    await pullSourceBranch(git, repoDir, branch);
   }
 }
 
