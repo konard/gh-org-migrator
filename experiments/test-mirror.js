@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mirror } from "../src/git.js";
+import { mirror, readArchive } from "../src/git.js";
 
 test("a real mirror preserves refs, history and destination-only work unless exact is requested", (t) => {
   const root = mkdtempSync(join(tmpdir(), "mirror-"));
@@ -105,3 +105,23 @@ test(
     );
   },
 );
+
+test("a snapshot larger than the Git command output buffer can be restored", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mirror-archive-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [source, target, dir, restore] = ["a", "b", "cache", "restore"].map(
+    (n) => join(root, n),
+  );
+  for (const repo of [source, target])
+    execFileSync("git", ["init", "--bare", "-q", repo]);
+  // Use multibyte text so the byte count exceeds 32 MiB with a smaller JS string.
+  const length = 11 * 1024 * 1024;
+  mirror({
+    source,
+    target,
+    dir,
+    metadata: { sourceId: "test", text: "備".repeat(length) },
+    archiveBranch: "backup",
+  });
+  assert.equal(readArchive(restore, target, "backup").text.length, length);
+});

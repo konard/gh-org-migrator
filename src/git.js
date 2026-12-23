@@ -18,12 +18,12 @@ function remote(url) {
   return /^(?:[\w+.-]+:|[^/]+@[^/]+:)/.test(url) ? url : resolve(url);
 }
 
-function git(cwd, args, input) {
+function git(cwd, args, input, maxBuffer = 32 * 1024 * 1024) {
   const result = spawnSync("git", args, {
     cwd,
     encoding: "utf8",
     input,
-    maxBuffer: 32 * 1024 * 1024,
+    maxBuffer,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
   });
   if (result.error) throw result.error;
@@ -76,6 +76,16 @@ export function snapshot(dir, data) {
   return commit;
 }
 
+// Size the read for this particular blob. A repository's entire discussion
+// history can easily exceed the output limit used for ordinary Git commands.
+function readSnapshot(dir, revision) {
+  const blob = git(dir, ["rev-parse", revision + ":snapshot.json"]);
+  const bytes = Number(git(dir, ["cat-file", "-s", blob]));
+  if (!Number.isSafeInteger(bytes) || bytes <= 0)
+    throw Error("Invalid snapshot size");
+  return JSON.parse(git(dir, ["cat-file", "blob", blob], undefined, bytes));
+}
+
 export function readArchive(dir, source, branch) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   git(dir, ["init", "--bare", "--quiet"]);
@@ -90,8 +100,7 @@ export function readArchive(dir, source, branch) {
     remote(source),
     "+" + ref + ":" + local,
   ]);
-  const data = JSON.parse(git(dir, ["show", local + ":snapshot.json"]));
-  return data;
+  return readSnapshot(dir, local);
 }
 
 // Do not append a new snapshot over an unrelated branch, including in
@@ -118,7 +127,7 @@ function resumeArchive(dir, target, archive, tip, sourceId) {
   }
   if (!sourceId || run("ls-tree", "--name-only", tip) !== "snapshot.json")
     throw Error("Archive branch is not a dedicated backup of this source");
-  const prior = JSON.parse(run("show", tip + ":snapshot.json"));
+  const prior = readSnapshot(dir, tip);
   if (sourceId !== prior.sourceId)
     throw Error("Archive belongs to another source");
   run("update-ref", archiveRef, tip, local);
