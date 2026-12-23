@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mirror } from "../src/git.js";
+
+test("a real mirror preserves refs, history and destination-only work unless exact is requested", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mirror-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [source, target, dir] = ["a", "b", "cache"].map((n) => join(root, n));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=A", "-c", "user.email=a@example.org", ...args],
+      { encoding: "utf8" },
+    ).trim();
+  const src = (...args) => git("-C", source, ...args);
+  const dst = (...args) => git("-C", target, ...args);
+  git("init", "-q", "-b", "main", source);
+  git("init", "--bare", "-q", "-b", "main", target);
+  const sync = (opts = {}) => mirror({ source, target, dir, ...opts });
+  assert.deepEqual(sync().changes, []);
+  src("commit", "-qm", "first", "--allow-empty");
+  src("branch", "topic/x");
+  src("tag", "-a", "one", "-m", "release");
+  src("notes", "add", "-m", "note");
+  assert.equal(sync({ dryRun: true }).changes.length, 4);
+  assert.equal(dst("for-each-ref"), "");
+  sync();
+  assert.equal(src("show-ref"), dst("show-ref"));
+  assert.deepEqual(sync().changes, []);
+  dst("branch", "extra");
+  src("branch", "-D", "topic/x");
+  src("commit", "-qm", "second", "--allow-empty");
+  sync();
+  assert.match(dst("show-ref"), /extra/);
+  src("reset", "--hard", "HEAD~");
+  assert.throws(() => sync(), /rejected/);
+  sync({ exact: true });
+  assert.equal(src("show-ref"), dst("show-ref"));
+  const archive = {
+    metadata: { issues: [{ title: "first" }] },
+    archiveBranch: "backup",
+  };
+  sync(archive);
+  assert.deepEqual(sync(archive).changes, []);
+  archive.metadata.issues[0].title = "edited";
+  sync(archive);
+  assert.equal(
+    JSON.parse(dst("show", "backup~:snapshot.json")).issues[0].title,
+    "first",
+  );
+  assert.equal(
+    JSON.parse(dst("show", "backup:snapshot.json")).issues[0].title,
+    "edited",
+  );
+  assert.throws(() => sync({ ...archive, archiveBranch: "main" }), /collides/);
+  assert.throws(() => sync({ target: source }), /identical/);
+});
