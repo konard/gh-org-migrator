@@ -19,7 +19,14 @@
     "axios": "^1.7.7",
     "cache-manager": "^5.7.5",
     "dotenv": "^16.4.5",
-    "inquirer": "^10.1.2",
-    "simple-git": "^3.25.0"
+    "inquirer": "^12.11.1",
+    "simple-git": "^4.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "yaml": "^2.9.1"
   }
 }
