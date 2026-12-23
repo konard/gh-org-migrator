@@ -20,8 +20,8 @@ if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   process.exit(1);
 }
 
-// Initialize simple-git
-const git = simpleGit();
+// Keep Git diagnostics stable for source pull recovery across locales.
+const git = simpleGit().env({ ...process.env, LC_ALL: "C" });
 
 // Path to the input data directory
 const INPUT_DIR = path.join(process.cwd(), "data", SOURCE_ORGANIZATION);
