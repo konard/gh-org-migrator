@@ -10,6 +10,7 @@ const read = (file) => readFileSync(file, "utf8");
 const check = (value, message) => {
   if (!value) throw Error(message);
 };
+changes();
 for (const file of files) {
   if (!/\.(?:js|md|ya?ml)$/.test(file)) continue;
   const text = read(file);

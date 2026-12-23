@@ -3,7 +3,6 @@ set -euo pipefail
 
 full=true
 code=true
-docs=true
 workflow=true
 base=""
 if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
@@ -21,17 +20,17 @@ elif [[ $GITHUB_EVENT_NAME == push ]]; then
 fi
 if [[ -n $base ]] && git merge-base --is-ancestor "$base" HEAD; then
   files=$(git diff --name-only "$base" HEAD)
-  if ! grep -qvE '(\.md$|^dev/log/|^\.changeset/|^\.gitkeep$)' <<< "$files"; then
+  if ! grep -qvE '(\.md$|^dev/log/|^data/|^experiments/sample-|^\.changeset/|^\.gitkeep$)' <<< "$files"; then
     code=false
-    echo "::notice::Documentation-only diff, skipping runtime tests"
+    echo "::notice::No runtime or test changes, skipping code checks on pull requests"
   fi
-  if ! grep -qE '(\.md$|^\.github/|^scripts/)' <<< "$files"; then docs=false; fi
   if ! grep -qE '^\.github/' <<< "$files"; then workflow=false; fi
 fi
+if [[ $full == false ]]; then echo "::notice::Commit checks only. Mark ready to run full integration tests."; fi
+if [[ $workflow == false ]]; then echo "::notice::Workflow files unchanged"; fi
 {
   echo "base=$base"
   echo "code=$code"
-  echo "docs=$docs"
   echo "workflow=$workflow"
   echo "full=$full"
 } >> "$GITHUB_OUTPUT"

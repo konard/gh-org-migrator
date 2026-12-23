@@ -26,7 +26,6 @@ jobs:
       actions: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
-      docs: ${{ steps.diff.outputs.docs }}
       workflow: ${{ steps.diff.outputs.workflow }}
       full: ${{ steps.diff.outputs.full }}
       base: ${{ steps.diff.outputs.base }}
@@ -44,7 +43,7 @@ jobs:
             echo "::error::Merge the latest base branch and rerun checks"
             exit 1
           }
-          echo "::notice::npm credentials are only checked on main release runs"
+          echo "::warning::Verify the transfer and trusted publisher on main. This PR does not receive release credentials."
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,9 +96,15 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Validate code, documentation, changesets and package
+        if: needs.detect.outputs.code == 'true' || github.ref == 'refs/heads/main'
         env:
           COMPARE_BASE: ${{ needs.detect.outputs.base }}
         run: npm run check
+      - name: Validate documentation and release notes
+        if: needs.detect.outputs.code != 'true' && github.ref != 'refs/heads/main'
+        env:
+          COMPARE_BASE: ${{ needs.detect.outputs.base }}
+        run: node scripts/quality.js
       - name: Audit locked dependencies
         if: needs.detect.outputs.code == 'true'
         run: npm audit --package-lock-only --audit-level=high
