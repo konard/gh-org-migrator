@@ -341,3 +341,135 @@ test("Forgejo can return null reactions, but an absent or malformed response nev
   await assert.rejects(api.reactions({ number: 1 }));
   await assert.rejects(api.reactions({ number: 1 }));
 });
+
+test("SourceCraft uses repository slugs, separate Git endpoint and short opaque pages", async () => {
+  const repo = {
+    slug: "project",
+    name: "Display name",
+    organization: { slug: "dev" },
+  };
+  const { host, calls } = fixture({ provider: "sourcecraft" }, [
+    { repositories: [repo], next_page_token: "a+/=" },
+    { repositories: [{ ...repo, slug: "other" }] },
+    repo,
+  ]);
+  assert.deepEqual(await host.discover(), ["project", "other"]);
+  assert.equal(calls[0].url.origin, "https://api.sourcecraft.tech");
+  assert.equal(calls[1].url.searchParams.get("page_token"), "a+/=");
+  assert.equal(
+    host.url("project"),
+    "https://git.sourcecraft.dev/dev/project.git",
+  );
+  await host.create("project", { private: true });
+  assert.equal(calls[2].body.visibility, "private");
+  assert.equal(calls[2].url.pathname, "/orgs/dev/repos");
+  const page = { repositories: [repo], next_page_token: "repeat" };
+  const user = fixture({ provider: "sourcecraft", kind: "user" }, [page, page]);
+  await assert.rejects(user.host.discover(), /Repeated SourceCraft/);
+  assert.equal(user.calls[0].url.pathname, "/me/repos");
+});
+
+test("SourceCraft archives issue links, attachment metadata, fork branches, inline notes and reviewers", async () => {
+  const { host } = fixture({ provider: "sourcecraft" }, [
+    {
+      issues: [
+        {
+          slug: "42",
+          title: "Bug",
+          status: { status_type: "completed" },
+          visibility: "private",
+        },
+      ],
+    },
+    {
+      pull_requests: [
+        {
+          slug: "7",
+          title: "PR",
+          status: "open",
+          source: { label: "other/fork:patch", ref: "patch" },
+          target: { label: "dev/code:main", ref: "main" },
+        },
+      ],
+    },
+    {
+      issue_comments: [{ id: "n1", body: "fixed", author: { slug: "alice" } }],
+    },
+    { attachments: [{ id: "a1" }] },
+    { links: [{ id: "l1" }] },
+    {
+      pull_request_comments: [{ id: "n2", body: "edit", anchor: { line: 4 } }],
+    },
+    { attachments: [] },
+    { reviewers: [{ review_decision: "approved" }] },
+    { items: [{ slug: "bug" }] },
+    { items: [] },
+    { releases: [] },
+  ]);
+  const {
+    records: [issue, pull],
+    extra,
+  } = await host.tracker("code").read();
+  assert.equal(issue.number, "42");
+  assert.equal(issue.state, "closed");
+  assert.equal(issue.raw.visibility, "private");
+  assert.equal(issue.comments[0].author, "alice");
+  assert.equal(issue.attachments[0].id, "a1");
+  assert.equal(issue.links[0].id, "l1");
+  assert.equal(pull.fork, true);
+  assert.equal(pull.head, "patch");
+  assert.equal(pull.comments[0].raw.anchor.line, 4);
+  assert.equal(pull.reviewers.length, 1);
+  assert.equal(extra.labels[0].slug, "bug");
+});
+
+test("SourceCraft closes issues, publishes PRs and comments, and guards replies and attachments", async () => {
+  const issue = {
+    slug: "2",
+    title: "issue",
+    status: { status_type: "completed" },
+  };
+  const pr = { slug: "3", title: "pull", status: "open" };
+  const reply = { id: "r", parent_id: "c", body: "local reply" };
+  const { host, calls } = fixture({ provider: "sourcecraft" }, [
+    issue,
+    pr,
+    { id: "c" },
+    { id: "c" },
+    { pull_request_comments: [reply] },
+    { pull_request_comments: [] },
+    { attachments: [{ id: "file" }] },
+    { links: [{ id: "l" }] },
+    { ...pr, status: "discarded" },
+  ]);
+  const api = host.tracker("code");
+  const old = { type: "issue", state: "open", number: "2" };
+  const closed = await api.save(
+    { ...old, title: "issue", state: "closed" },
+    old,
+  );
+  assert.equal(calls[0].body.status_slug, "closed");
+  const pull = await api.save({
+    type: "pull",
+    title: "pull",
+    head: "topic",
+    base: "main",
+    state: "open",
+  });
+  assert.deepEqual(calls[1].body, {
+    title: "pull",
+    source_branch: "topic",
+    target_branch: "main",
+    publish: true,
+  });
+  const note = { number: "c", raw: {} };
+  await api.comment(pull, "text");
+  assert.equal(calls[2].body.publish, true);
+  await api.comment(pull, "edit", note);
+  assert.equal(calls[3].url.pathname, "/pull_comments/id:c");
+  assert.equal((await api.commentReactions(pull, note)).length, 1);
+  assert.equal((await api.commentReactions(pull, note)).length, 1);
+  assert.equal((await api.reactions(closed)).length, 1);
+  await api.remove(pull);
+  assert.equal(calls.at(-1).url.pathname, "/repos/dev/code/pulls/3/discard");
+});

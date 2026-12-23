@@ -2,6 +2,7 @@ import { gitFlicifyRepositoryName } from "../lib.js";
 import { client } from "./http.js";
 import { azure } from "./azure.js";
 import { radicle } from "./radicle.js";
+import { collect, sourcecraft } from "./sourcecraft.js";
 import { tracker } from "./tracker.js";
 
 // A profile selects transport defaults. Self-hosted installations can override
@@ -21,7 +22,11 @@ const profiles = {
   gitcode: ["gitcode", "gitcode.com", "https://api.gitcode.com/api/v5"],
   coding: ["git", null],
   atomgit: ["gitcode", "atomgit.com", "https://api.gitcode.com/api/v5"],
-  sourcecraft: ["git", "sourcecraft.dev"],
+  sourcecraft: [
+    "sourcecraft",
+    "git.sourcecraft.dev",
+    "https://api.sourcecraft.tech",
+  ],
   sourcehut: ["git", "git.sr.ht"],
   sourceforge: ["git", "git.code.sf.net"],
   crada: ["git", null],
@@ -100,6 +105,16 @@ export function endpoint(config, transport) {
     if (gitOnly) throw Error("Provide repositories for a Git-only host");
     const { list, call } = http;
     let rows;
+    if (dialect === "sourcecraft") {
+      rows = await collect(
+        call,
+        user ? "/me/repos" : "/orgs/" + key + "/repos",
+        "repositories",
+      );
+      return rows
+        .filter((r) => r.organization.slug === owner)
+        .map((r) => validPart(r.slug));
+    }
     if (gl) {
       const id = user
         ? (await list("/users", { username: owner })).find(
@@ -166,6 +181,13 @@ export function endpoint(config, transport) {
     const { call } = http;
     const restricted = isPrivate(source);
     const description = source.description ?? "";
+    if (dialect === "sourcecraft")
+      return call("/orgs/" + key + "/repos", "POST", {
+        name,
+        slug: name,
+        description,
+        visibility: restricted ? "private" : "public",
+      });
     if (gl) {
       const namespace = await call("/namespaces/" + key);
       if (namespace.full_path !== owner || !namespace.id)
@@ -241,16 +263,18 @@ export function endpoint(config, transport) {
     tracker: (name, repo) =>
       !gitOnly &&
       config.metadata !== false &&
-      tracker({
-        http,
-        dialect,
-        repo,
-        base: path(name),
-        owner,
-        name,
-        extras: config.extras,
-        graphql: config.graphql,
-      }),
+      (dialect === "sourcecraft"
+        ? sourcecraft(http, path(name), config.extras)
+        : tracker({
+            http,
+            dialect,
+            repo,
+            base: path(name),
+            owner,
+            name,
+            extras: config.extras,
+            graphql: config.graphql,
+          })),
   };
 }
 

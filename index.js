@@ -68,8 +68,12 @@ async function once(config, from, to, plan, log) {
   const confidential = data.records.some(
     (item) =>
       item.raw?.confidential ||
+      item.raw?.visibility === "private" ||
       item.comments?.some(
-        (note) => note.raw?.internal || note.raw?.confidential,
+        (note) =>
+          note.raw?.internal ||
+          note.raw?.confidential ||
+          note.raw?.is_published === false,
       ),
   );
   const restricted =

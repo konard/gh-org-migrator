@@ -210,3 +210,28 @@ test("restore a private issue and reply from a Git-only backup without copying i
   assert.match(writes[2][2].body, /^reply/);
   assert.equal(git("-C", "three", "show-ref"), git("-C", "one", "show-ref"));
 });
+
+test("SourceCraft private issues and unpublished comments cannot be restored publicly", async (t) => {
+  const { config, root, git } = setup(t);
+  config.source.snapshot = join(root, "backup.json");
+  config.target.provider = "github";
+  const transport = async (url, { method }) => {
+    assert.equal(method, "GET");
+    return Response.json({ private: false });
+  };
+  for (const record of [
+    { raw: { visibility: "private" } },
+    { comments: [{ raw: { is_published: false } }] },
+  ]) {
+    writeFileSync(
+      config.source.snapshot,
+      JSON.stringify({
+        sourceId: "sourcecraft",
+        repo: { visibility: "public" },
+        records: [record],
+      }),
+    );
+    await assert.rejects(sync(config, { transport }), /private to public/);
+    assert.equal(git("-C", "two", "for-each-ref"), "");
+  }
+});
