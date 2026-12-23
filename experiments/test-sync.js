@@ -235,3 +235,50 @@ test("SourceCraft private issues and unpublished comments cannot be restored pub
     assert.equal(git("-C", "two", "for-each-ref"), "");
   }
 });
+
+test("restore the snapshot ref set without unrelated backup branches, even in exact mode", async (t) => {
+  const { config, root, git } = setup(t);
+  config.archiveBranch = "metadata";
+  const quiet = { log: () => {} };
+  await sync(config, quiet);
+  git("-C", "two", "branch", "backup-only");
+  git("init", "--bare", "-q", "-b", "main", "three");
+  const restore = {
+    directory: join(root, "restore"),
+    source: { ...config.target, archiveBranch: "metadata" },
+    target: { ...config.target, repo: "three" },
+    exact: true,
+  };
+  await sync(restore, quiet);
+  assert.equal(git("-C", "three", "show-ref"), git("-C", "one", "show-ref"));
+  git(
+    "-C",
+    "two",
+    "update-ref",
+    "refs/heads/main",
+    git("-C", "two", "rev-parse", "metadata"),
+  );
+  await assert.rejects(sync(restore, quiet), /snapshot.*refs\/heads\/main/i);
+  assert.equal(git("-C", "three", "show-ref"), git("-C", "one", "show-ref"));
+});
+
+test("resuming with a fresh cache appends to the same archive and rejects a different source", async (t) => {
+  const { config, root, git } = setup(t);
+  const quiet = { log: () => {} };
+  config.archiveBranch = "metadata";
+  await sync(config, quiet);
+  const original = git("-C", "two", "rev-parse", "metadata");
+  git("-C", "one", "branch", "new");
+  config.directory = join(root, "fresh");
+  await sync(config, quiet);
+  assert.equal(git("-C", "two", "rev-parse", "metadata^"), original);
+  const latest = git("-C", "two", "rev-parse", "metadata");
+  // Return to the older cache after the other worker has published.
+  config.directory = join(root, "cache");
+  await sync(config, quiet);
+  assert.equal(git("-C", "two", "rev-parse", "metadata"), latest);
+  config.source.identity = "something else";
+  config.directory = join(root, "foreign");
+  await assert.rejects(sync(config, quiet), /archive.*source/i);
+  assert.equal(git("-C", "two", "rev-parse", "metadata"), latest);
+});

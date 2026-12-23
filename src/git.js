@@ -44,11 +44,14 @@ function refs(output) {
   );
 }
 
+const archiveRef = "refs/git-hosting-sync/archive";
+const importRef = "refs/git-hosting-sync/import";
+
 // Keep the backup on its own ref, outside every mirrored namespace.
 // The tree contains the original API responses, even for read-only fields.
 export function snapshot(dir, data) {
   const run = (...args) => git(dir, args);
-  const ref = "refs/git-hosting-sync/archive";
+  const ref = archiveRef;
   const blob = git(
     dir,
     ["hash-object", "-w", "--stdin"],
@@ -78,7 +81,7 @@ export function readArchive(dir, source, branch) {
   git(dir, ["init", "--bare", "--quiet"]);
   const ref = "refs/heads/" + branch;
   git(dir, ["check-ref-format", ref]);
-  const local = "refs/git-hosting-sync/import";
+  const local = importRef;
   git(dir, [
     "fetch",
     "--no-tags",
@@ -89,6 +92,36 @@ export function readArchive(dir, source, branch) {
   ]);
   const data = JSON.parse(git(dir, ["show", local + ":snapshot.json"]));
   return data;
+}
+
+// Do not append a new snapshot over an unrelated branch, including in
+// exact mode. A fresh worker can resume a matching portable backup.
+function resumeArchive(dir, target, archive, tip, sourceId) {
+  const run = (...args) => git(dir, args);
+  const local = run("for-each-ref", "--format=%(objectname)", archiveRef);
+  if (local === tip) return;
+  run(
+    "fetch",
+    "--no-tags",
+    "--no-write-fetch-head",
+    "--",
+    target,
+    "+" + archive + ":refs/git-hosting-sync/resume",
+  );
+  if (run("rev-parse", "refs/git-hosting-sync/resume") !== tip)
+    throw Error("Archive changed during sync");
+  if (local) {
+    const base = run("merge-base", tip, local);
+    // The local history may be ahead after a dry run or a failed push.
+    if (base === tip) return;
+    if (base !== local) throw Error("Archive history diverged");
+  }
+  if (!sourceId || run("ls-tree", "--name-only", tip) !== "snapshot.json")
+    throw Error("Archive branch is not a dedicated backup of this source");
+  const prior = JSON.parse(run("show", tip + ":snapshot.json"));
+  if (sourceId !== prior.sourceId)
+    throw Error("Archive belongs to another source");
+  run("update-ref", archiveRef, tip, local);
 }
 
 export function prepareMirror({
@@ -168,7 +201,33 @@ export function prepareMirror({
         )
         .join(""),
     );
-  if (sourceArchiveBranch) desired.delete("refs/heads/" + sourceArchiveBranch);
+  if (sourceArchiveBranch) {
+    const branch = "refs/heads/" + sourceArchiveBranch;
+    if (desired.get(branch) !== run("rev-parse", importRef))
+      throw Error("Source archive changed during sync");
+    desired.delete(branch);
+    if (!metadata?.refs) throw Error("Missing snapshot refs");
+  }
+  // An archive can live beside unrelated branches. Never combine one
+  // generation of API data with a different generation of Git history.
+  if (metadata?.refs !== undefined) {
+    const manifest = metadata.refs;
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
+      throw Error("Invalid snapshot refs");
+    for (const [ref, id] of Object.entries(manifest)) {
+      if (
+        !/^refs\/[\w-]+\/.+/.test(ref) ||
+        typeof id !== "string" ||
+        !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id)
+      )
+        throw Error("Invalid snapshot ref " + ref);
+      if (!prefixes.some((p) => ref.startsWith("refs/" + p + "/"))) continue;
+      if (desired.get(ref) !== id)
+        throw Error("Snapshot does not match backup ref " + ref);
+    }
+    for (const ref of desired.keys())
+      if (!Object.hasOwn(manifest, ref)) desired.delete(ref);
+  }
   const current = refs(
     run(
       "ls-remote",
@@ -183,6 +242,14 @@ export function prepareMirror({
     run("check-ref-format", archive);
     if (desired.has(archive))
       throw Error("Archive branch collides with source");
+    if (metadata && current.has(archive))
+      resumeArchive(
+        dir,
+        target,
+        archive,
+        current.get(archive),
+        metadata.sourceId,
+      );
   }
   if (metadata) {
     const id = snapshot(dir, {
