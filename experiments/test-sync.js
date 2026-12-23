@@ -102,14 +102,15 @@ test("real Git and mocked GitHub to Forgejo sync creates once, records a snapsho
   config.archiveBranch = "backup";
   const issues = [],
     writes = [];
-  let created = false;
+  let created = false,
+    indexed = false;
   const transport = async (url, { method, body }) => {
     const route = url.pathname.replace("/api/v1", "");
     if (method === "POST") {
       writes.push(route);
       if (route === "/orgs/dev/repos") {
         created = true;
-        return Response.json({ name: "two", private: true });
+        return Response.json({ name: "two", private: true, empty: true });
       }
       if (route.endsWith("/issues")) {
         const row = {
@@ -125,10 +126,13 @@ test("real Git and mocked GitHub to Forgejo sync creates once, records a snapsho
     if (route === "/user") return Response.json({ id: 5 });
     if (route === "/repos/dev/one")
       return Response.json({ name: "one", private: true });
-    if (route === "/repos/dev/two")
-      return created
-        ? Response.json({ name: "two", private: true })
-        : new Response(null, { status: 404 });
+    if (route === "/repos/dev/two") {
+      if (!created) return new Response(null, { status: 404 });
+      indexed = true;
+      return Response.json({ name: "two", private: true, empty: false });
+    }
+    if (route === "/repos/dev/two/pulls" && !indexed)
+      return new Response(null, { status: 404 });
     if (route === "/repos/dev/one/issues")
       return Response.json([
         { title: "new", number: 3, state: "open", body: "text" },

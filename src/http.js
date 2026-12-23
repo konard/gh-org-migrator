@@ -51,6 +51,7 @@ export function client(
           return {
             data: content ? JSON.parse(content) : null,
             headers: response.headers,
+            nullSlice: content.trim() === "null",
           };
         }
         await response.body?.cancel();
@@ -95,7 +96,15 @@ export function client(
     while (url) {
       if (seen.has(url.href)) throw Error(`Pagination loop at ${path}`);
       seen.add(url.href);
-      const { data, headers } = await request(url);
+      const { data, headers, nullSlice } = await request(url);
+      // Forgejo returns a JSON null slice when there are no reactions.
+      if (
+        dialect === "forgejo" &&
+        path.endsWith("/reactions") &&
+        nullSlice &&
+        headers.get("content-type")?.includes("application/json")
+      )
+        break;
       const page = Array.isArray(data)
         ? data
         : bb

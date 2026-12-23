@@ -329,3 +329,15 @@ test("a host ignoring pagination cannot produce an unbounded inventory", async (
   await assert.rejects(host.discover(), /Repeated page/);
   assert.equal(calls.length, 2);
 });
+
+test("Forgejo can return null reactions, but an absent or malformed response never authorizes removal", async () => {
+  const { host } = fixture({ provider: "codeberg" }, [
+    null,
+    new Response(null, { status: 204 }),
+    {},
+  ]);
+  const api = host.tracker("repo", {});
+  assert.deepEqual(await api.reactions({ number: 1 }), []);
+  await assert.rejects(api.reactions({ number: 1 }));
+  await assert.rejects(api.reactions({ number: 1 }));
+});

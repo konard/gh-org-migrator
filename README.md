@@ -149,6 +149,8 @@ npm test
 node experiments/verify-issue-5.js
 ```
 
+For an optional native round trip, run `FORGEJO=/path/to/forgejo node --test experiments/verify-forgejo.js` as a non-root user with a SQLite-enabled binary. It starts a disposable loopback instance, checks PR and issue writes, replay and duplicate repair, then shuts down.
+
 The tests run the real GitFlic creation CLI against an offline Axios fixture;
 they use no real credentials and make no remote changes. Full Git history is
 needed to replay the issue-era CLI. The comparison reproduces its dotted-name

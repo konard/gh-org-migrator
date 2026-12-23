@@ -87,7 +87,9 @@ export function tracker({
   const issueEnabled =
     !bb && repo.has_issues !== false && repo.issues_enabled !== false;
   const pullsEnabled =
-    repo.has_pull_requests !== false && repo.merge_requests_enabled !== false;
+    !(forge && repo.empty) &&
+    repo.has_pull_requests !== false &&
+    repo.merge_requests_enabled !== false;
   async function items() {
     const rows = [];
     for (const type of ["issue", "pull"]) {

@@ -39,7 +39,7 @@ Observations from 2026-12-23. Anonymous probes were read-only and intentionally 
 | --- | --- | --- |
 | GitHub | [Pulls](https://docs.github.com/en/rest/pulls/pulls) and the [issue tracker](https://docs.github.com/en/rest/issues/issues). Full sample included 7 branches, 6 review heads, 6 issues, 6 PRs, 32 comments and 9 labels | Live reads and real local pushes. Fixture tests cover writes, foreign pagination and GraphQL deletion |
 | GitLab | [Merge requests](https://docs.gitlab.com/api/merge_requests/). Project, issue and MR lists for gitlab-org/gitlab were public. Notes returned HTTP 401 | Requires a token for the full read. Nested namespace, project creation, local IID, notes and state changes tested offline |
-| Forgejo and Gitea | [Forgejo API](https://forgejo.org/docs/latest/user/api-usage/). Codeberg forgejo/forgejo returned an open issue and PR. gitea/runner on gitea.com returned an open PR. Both returned label, milestone and release lists | Fixture cross-host creation and replay. Compatibility aliases depend on the installed version |
+| Forgejo and Gitea | [Forgejo API](https://forgejo.org/docs/latest/user/api-usage/). Codeberg forgejo/forgejo returned an open issue and PR. gitea/runner on gitea.com returned an open PR. Both returned label, milestone and release lists | Local Forgejo 15.0.14 native writes and fixture cross-host creation and replay. Compatibility aliases depend on the installed version |
 | Bitbucket Cloud | [Pull requests](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/). atlassian/atlassian-aws-deployment advertised issues but returned 410 and [CHANGE-3071](https://developer.atlassian.com/cloud/bitbucket/changelog#CHANGE-3071). Two closed PRs sampled after correction | Iterate all PR state filters. Tracker retired, use an archive branch for issues |
 | Azure DevOps | Microsoft [Git](https://github.com/MicrosoftDocs/vsts-rest-api-specs/blob/main/specification/git/7.1/git.json) and [work item](https://github.com/MicrosoftDocs/vsts-rest-api-specs/blob/main/specification/wit/7.1/workItemTracking.json) specifications. The list API truncates PR descriptions at 400 characters | Fixture reads 450 characters via detail, a nested thread and linked work items. Project-wide unrelated board items are excluded. Target work items are archive-only |
 | Gitee, GitCode and AtomGit | [Gitee v5](https://gitee.com/api/v5/swagger) returned a closed issue and PR on oschina/git-osc. GitCode [issues](https://github.com/yi-nology/go-gitcode/blob/main/issues.go) and [PRs](https://github.com/yi-nology/go-gitcode/blob/main/pulls.go) informed the dialect | GitCode returned 401 anonymously. GitCode and AtomGit compatibility and writes require authenticated verification |
@@ -76,6 +76,15 @@ Run from the root after `npm ci`. Use `npm run check` for static and tarball che
 | test-reconcile.js | Idempotent replay, interrupted closure, native PR lifecycle, edited copies, reviews, local comments, reaction guards, concurrent changes and legacy adoption |
 | test-providers.js | Multi-page discovery, nested namespaces, cross-origin rejection, repeated pages, HAL discussions, GraphQL errors, Azure details and Radicle patches |
 | test-release.js | Highest bump, no-bump recovery, job permissions and simulated first publication and OIDC exchange. The actual first publish, transfer and npm authorization belong to the maintainer |
+
+### Native Forgejo round trip
+
+Run `FORGEJO=/path/to/forgejo node --test experiments/verify-forgejo.js` with a SQLite-enabled Forgejo binary as an unprivileged user. The test starts its own installed, registration-disabled instance on loopback with a temporary home and database, then stops the process and removes the test data. The verified [15.0.14 release](https://codeberg.org/forgejo/forgejo/releases/tag/v15.0.14) revealed two gaps in fixture coverage.
+
+- Immediately after the first push, Git advertised main and topic, but the API still reported an empty repository. A GET for the new target’s PRs returned 404. Waiting for indexed branches before requesting PRs fixed creation. Truly empty repositories skip the unsupported PR collection.
+- An empty issue reaction collection returned HTTP 200 and JSON null. Accept that encoding only on Forgejo reaction lists. Empty HTTP bodies and malformed objects still prevent cleanup.
+
+The final run used authenticated Git over HTTP and native API requests. One issue and one open PR with distinct comments arrived at the renamed private target. Replay created nothing. Of two injected duplicate issues only the clean copy was deleted. An issue title and state change and an edited source comment propagated without disturbing a local reply on the other copy. The CI fixture suites exercise both server behaviors without downloading a service binary.
 
 ### CI failures investigated
 

@@ -106,6 +106,24 @@ async function once(config, from, to, plan, log) {
     extraRefs,
   });
   git.update();
+  // Forgejo queues post-receive processing. Even after a successful push
+  // its PR endpoints can still return 404 until the repository is indexed.
+  if (
+    !dryRun &&
+    to.dialect === "forgejo" &&
+    git.branches.length &&
+    targetRepo.empty
+  ) {
+    for (let i = 0; i < 8 && targetRepo.empty; i++) {
+      await sleep(Math.min(250 * 2 ** i, 2000));
+      targetRepo = await to.lookup(dest);
+      if (!targetRepo) throw Error("Destination disappeared after push");
+    }
+    if (targetRepo.empty)
+      throw Error(
+        "Forgejo has not indexed the pushed branches. Retry this sync.",
+      );
+  }
   const defaultBranch =
     data.repo.default_branch ??
     data.repo.defaultBranch ??
