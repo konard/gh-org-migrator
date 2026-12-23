@@ -219,3 +219,45 @@ test("a foreign copy of a marker must never attract mirrored comments", async ()
   assert.equal(notes.size, 0);
   assert.equal(items.length, 1);
 });
+
+test("repair untouched duplicates from the previous pass when the source changes", async () => {
+  const { run, items, source, notes } = fixture();
+  source.comments = [{ number: 12, body: "before" }];
+  await run();
+  const [issue] = items;
+  items.push({ ...issue, number: 3 }, { ...issue, number: 4, title: "local" });
+  const replies = notes.get(issue.number);
+  replies.push(
+    { ...replies[0], number: 5 },
+    { ...replies[0], number: 6, body: "edited " + replies[0].body },
+  );
+  source.title = "after";
+  source.comments[0].body = "new text";
+  await run({ autoFix: true });
+  assert.deepEqual(
+    items.map((i) => i.title),
+    ["after", "local"],
+  );
+  assert.deepEqual(
+    notes.get(issue.number).map((n) => n.number),
+    [2, 6],
+  );
+  assert.match(notes.get(issue.number)[0].body, /new text/);
+  assert.match(notes.get(issue.number)[1].body, /edited/);
+  assert.equal(
+    (await run({ autoFix: true })).some((a) => a.startsWith("remove")),
+    false,
+  );
+});
+
+test("retain the last clean comment when the canonical edit did not stick", async () => {
+  const { run, api, source, notes } = fixture();
+  source.comments = [{ number: 12, body: "before" }];
+  await run();
+  const replies = notes.get(1);
+  replies.push({ ...replies[0], number: 3 });
+  source.comments[0].body = "new text";
+  api.comment = async () => ({ id: replies[0].number });
+  await run({ autoFix: true });
+  assert.equal(notes.get(1).length, 2);
+});

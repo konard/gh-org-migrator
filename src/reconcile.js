@@ -85,7 +85,19 @@ function untouched(raw, actor) {
   );
 }
 
+function identical(item, expected) {
+  return (
+    expected &&
+    item.body === expected.body &&
+    item.title === expected.title &&
+    item.state === expected.state &&
+    item.head === expected.head &&
+    item.base === expected.base
+  );
+}
+
 async function removable(api, item, actor, expected) {
+  if (!identical(item, expected)) return false;
   if (!untouched(item.raw, actor)) return false;
   if ((await api.comments(item)).length || (await api.reactions(item)).length)
     return false;
@@ -94,11 +106,7 @@ async function removable(api, item, actor, expected) {
   return (
     same(item, fresh) &&
     untouched(fresh.raw, actor) &&
-    fresh.body === expected.body &&
-    fresh.title === expected.title &&
-    fresh.state === expected.state &&
-    fresh.head === expected.head &&
-    fresh.base === expected.base
+    identical(fresh, expected)
   );
 }
 
@@ -224,6 +232,12 @@ export async function reconcile({
       actions.push("preserve foreign " + label);
       continue;
     }
+    // A provider can mutate the saved object in place. Keep the last
+    // verified text so a simultaneous source edit cannot orphan its copies.
+    const before =
+      autoFix && current && keyOf(current) === key && pristine(current)
+        ? { ...current }
+        : undefined;
     if (!current) {
       if (kind === "issue" && !api.issueEnabled) {
         actions.push("archive only " + label);
@@ -269,6 +283,7 @@ export async function reconcile({
       });
       const copies = noteGroups.get(noteKey) ?? [];
       const old = select(notes, copies, noteKey);
+      const previousBody = old?.body;
       if (!old || old.body !== wanted.body) {
         if (
           old &&
@@ -288,19 +303,22 @@ export async function reconcile({
           });
         }
       } else remember(noteKey, old);
-      if (autoFix && old?.body === wanted.body && owned(old.raw, await me())) {
+      if (autoFix && old && owned(old.raw, await me())) {
         for (const copy of copies) {
           if (
             same(copy, old) ||
-            copy.body !== wanted.body ||
+            (copy.body !== wanted.body && copy.body !== previousBody) ||
             !untouched(copy.raw, await me())
           )
             continue;
-          const fresh = (await api.comments(current)).find((row) =>
-            same(copy, row),
-          );
+          const expectedBody = copy.body;
+          const refreshed = await api.comments(current);
+          const retained = refreshed.find((row) => same(old, row));
+          const fresh = refreshed.find((row) => same(copy, row));
           if (
-            fresh?.body !== wanted.body ||
+            retained?.body !== (dryRun ? previousBody : wanted.body) ||
+            !owned(retained.raw, await me()) ||
+            fresh?.body !== expectedBody ||
             !untouched(fresh.raw, await me()) ||
             !api.removeComment ||
             (api.commentReactions &&
@@ -320,7 +338,8 @@ export async function reconcile({
     ) {
       for (const copy of matches) {
         if (same(copy, current) || copy.type !== kind) continue;
-        if (!(await removable(api, copy, await me(), next))) {
+        const expected = identical(copy, next) ? next : before;
+        if (!(await removable(api, copy, await me(), expected))) {
           actions.push("preserve divergent duplicate " + label);
           continue;
         }
