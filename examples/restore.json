@@ -1,0 +1,18 @@
+{
+  "source": {
+    "provider": "git",
+    "kind": "org",
+    "owner": "backup",
+    "repo": "project",
+    "git": "/backups/{repo}.git",
+    "archiveBranch": "backup/metadata"
+  },
+  "target": {
+    "provider": "forgejo",
+    "web": "https://forge.example.org",
+    "kind": "org",
+    "owner": "restored",
+    "repo": "project",
+    "tokenEnv": "TARGET_TOKEN"
+  }
+}
