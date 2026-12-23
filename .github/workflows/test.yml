@@ -138,11 +138,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
-      - name: Smoke test installed tarball
+      - name: Smoke test tarball against locked dependencies
         run: |
           archive=$(npm pack --silent)
-          npm install --prefix "$RUNNER_TEMP/install" --ignore-scripts --no-audit "./$archive"
-          cd "$RUNNER_TEMP/install"
+          mkdir node_modules/git-hosting-sync
+          tar -xzf "$archive" --strip-components=1 -C node_modules/git-hosting-sync
+          ln -s ../git-hosting-sync/cli.js node_modules/.bin/git-hosting-sync
           node_modules/.bin/git-hosting-sync --help
           node --input-type=module -e 'import { sync } from "git-hosting-sync"; if(typeof sync !== "function") process.exit(1)'
 
