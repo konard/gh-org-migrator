@@ -37,34 +37,38 @@ function setup(t) {
   return { root, git, config: { source, target, directory } };
 }
 
-test("CLI, dry run and consecutive polling passes over renamed repositories", async (t) => {
-  const { root, git, config } = setup(t);
-  const path = join(root, "sync.json");
-  writeFileSync(path, JSON.stringify(config));
-  const run = (...args) =>
-    execFileSync(process.execPath, ["cli.js", "--config", path, ...args], {
-      encoding: "utf8",
+test(
+  "CLI, dry run and consecutive polling passes over renamed repositories",
+  { timeout: 15000 },
+  async (t) => {
+    const { root, git, config } = setup(t);
+    const path = join(root, "sync.json");
+    writeFileSync(path, JSON.stringify(config));
+    const run = (...args) =>
+      execFileSync(process.execPath, ["cli.js", "--config", path, ...args], {
+        encoding: "utf8",
+      });
+    assert.match(run("--dry-run"), /1 ref changes/);
+    assert.equal(git("-C", "two", "for-each-ref"), "");
+    assert.match(run(), /1 ref changes/);
+    assert.equal(
+      git("-C", "two", "rev-parse", "HEAD"),
+      git("-C", "one", "rev-parse", "HEAD"),
+    );
+    const controller = new AbortController();
+    const messages = [];
+    await watch(config, {
+      signal: controller.signal,
+      interval: 1,
+      log: (line) => {
+        messages.push(line);
+        if (messages.length === 2) controller.abort();
+      },
     });
-  assert.match(run("--dry-run"), /1 ref changes/);
-  assert.equal(git("-C", "two", "for-each-ref"), "");
-  assert.match(run(), /1 ref changes/);
-  assert.equal(
-    git("-C", "two", "rev-parse", "HEAD"),
-    git("-C", "one", "rev-parse", "HEAD"),
-  );
-  const controller = new AbortController();
-  const messages = [];
-  await watch(config, {
-    signal: controller.signal,
-    interval: 1,
-    log: (line) => {
-      messages.push(line);
-      if (messages.length === 2) controller.abort();
-    },
-  });
-  assert.equal(messages.length, 2);
-  assert.match(messages[1], /0 ref changes/);
-});
+    assert.equal(messages.length, 2);
+    assert.match(messages[1], /0 ref changes/);
+  },
+);
 
 test("reject alias collisions, source overlap and ambiguous destructive switches before any write", async () => {
   const source = {
@@ -77,6 +81,14 @@ test("reject alias collisions, source overlap and ambiguous destructive switches
   const target = { provider: "gitflic", kind: "org", owner: "new" };
   await assert.rejects(sync({ source, target }), /collision/);
   await assert.rejects(sync({ source, target: source }), /overlaps/);
+  const same = { provider: "github", owner: "dev", repo: "one", kind: "user" };
+  await assert.rejects(
+    sync({
+      source: same,
+      target: { ...same, git: "git@github.com:dev/one.git" },
+    }),
+    /overlaps/,
+  );
   await assert.rejects(sync({ source, target, exact: "false" }), /boolean/);
 });
 
@@ -131,4 +143,65 @@ test("real Git and mocked GitHub to Forgejo sync creates once, records a snapsho
   const snapshot = JSON.parse(git("-C", "two", "show", "backup:snapshot.json"));
   assert.equal(snapshot.records[0].raw.number, 3);
   assert.equal(git("-C", "two", "rev-list", "--count", "backup"), "1");
+});
+
+test("restore a private issue and reply from a Git-only backup without copying its archive branch", async (t) => {
+  const { config, root, git } = setup(t);
+  const snapshot = join(root, "issues.json");
+  writeFileSync(
+    snapshot,
+    JSON.stringify({
+      sourceId: "original",
+      repo: { private: false, default_branch: "main" },
+      records: [
+        {
+          type: "issue",
+          number: 3,
+          state: "open",
+          title: "A",
+          body: "B",
+          raw: { confidential: true },
+          comments: [{ number: 42, body: "reply" }],
+        },
+      ],
+    }),
+  );
+  config.source.snapshot = snapshot;
+  config.archiveBranch = "backup";
+  await sync(config, { log: () => {} });
+  git("init", "-q", "--bare", "-b", "main", "three");
+  const restore = {
+    directory: config.directory,
+    source: { ...config.target, archiveBranch: "backup" },
+    target: { ...config.target, provider: "github", repo: "three" },
+    exact: true,
+  };
+  const writes = [];
+  let privateRepo = false;
+  const transport = async (url, { method, body }) => {
+    if (method === "GET")
+      return Response.json(
+        url.pathname.endsWith("/three")
+          ? { private: privateRepo, default_branch: "old" }
+          : [],
+      );
+    const data = JSON.parse(body);
+    writes.push([method, url.pathname, data]);
+    return Response.json({ ...data, state: "open", id: 9, number: 8 });
+  };
+  await assert.rejects(sync(restore, { transport }), /private to public/);
+  assert.equal(writes.length, 0);
+  privateRepo = true;
+  await sync(restore, { transport, log: () => {} });
+  assert.deepEqual(
+    writes.map(([method, path]) => [method, path]),
+    [
+      ["PATCH", "/repos/dev/three"],
+      ["POST", "/repos/dev/three/issues"],
+      ["POST", "/repos/dev/three/issues/8/comments"],
+    ],
+  );
+  assert.equal(writes[0][2].default_branch, "main");
+  assert.match(writes[2][2].body, /^reply/);
+  assert.equal(git("-C", "three", "show-ref"), git("-C", "one", "show-ref"));
 });

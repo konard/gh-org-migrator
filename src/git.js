@@ -73,7 +73,25 @@ export function snapshot(dir, data) {
   return commit;
 }
 
-export function mirror({
+export function readArchive(dir, source, branch) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  git(dir, ["init", "--bare", "--quiet"]);
+  const ref = "refs/heads/" + branch;
+  git(dir, ["check-ref-format", ref]);
+  const local = "refs/git-hosting-sync/import";
+  git(dir, [
+    "fetch",
+    "--no-tags",
+    "--no-write-fetch-head",
+    "--",
+    remote(source),
+    "+" + ref + ":" + local,
+  ]);
+  const data = JSON.parse(git(dir, ["show", local + ":snapshot.json"]));
+  return data;
+}
+
+export function prepareMirror({
   source,
   target,
   dir,
@@ -82,6 +100,8 @@ export function mirror({
   lfs = false,
   metadata,
   archiveBranch,
+  sourceArchiveBranch,
+  reviewRefs,
   extraRefs = [],
 }) {
   source = remote(source);
@@ -98,6 +118,18 @@ export function mirror({
   const run = (...args) => git(dir, args);
   run("init", "--bare", "--quiet");
   const local = "refs/git-hosting-sync/source/";
+  const selected = prefixes.map((prefix) => local + prefix + "/");
+  const reviewPrefix = "refs/git-hosting-sync/reviews/";
+  const inventory = () =>
+    refs(
+      run(
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        ...selected,
+        ...(reviewRefs ? [reviewPrefix] : []),
+      ),
+    );
+  const previous = inventory();
   run(
     "fetch",
     "--no-tags",
@@ -106,14 +138,37 @@ export function mirror({
     "--",
     source,
     ...prefixes.map((prefix) => `+refs/${prefix}/*:${local}${prefix}/*`),
+    ...(reviewRefs
+      ? [`+refs/${reviewRefs}/*/head:refs/git-hosting-sync/reviews/*`]
+      : []),
   );
-  const desired = refs(
-    run(
-      "for-each-ref",
-      "--format=%(objectname) refs/%(refname:strip=3)",
-      local,
-    ),
+  const fetched = inventory();
+  const desired = new Map(),
+    reviews = {};
+  for (const [ref, id] of fetched) {
+    if (ref.startsWith(reviewPrefix))
+      reviews[ref.slice(reviewPrefix.length)] = id;
+    else desired.set("refs/" + ref.slice(local.length), id);
+  }
+  // Protect earlier backup tips against Git garbage collection on force-push
+  // or deletion. Content-addressed refs share storage across all snapshots.
+  const old = new Set(
+    [...previous]
+      .filter(([ref, oid]) => fetched.get(ref) !== oid)
+      .map(([, oid]) => oid),
   );
+  if (old.size)
+    git(
+      dir,
+      ["update-ref", "--stdin"],
+      [...old]
+        .map(
+          (oid) =>
+            "update refs/git-hosting-sync/history/" + oid + " " + oid + "\n",
+        )
+        .join(""),
+    );
+  if (sourceArchiveBranch) desired.delete("refs/heads/" + sourceArchiveBranch);
   const current = refs(
     run(
       "ls-remote",
@@ -131,6 +186,7 @@ export function mirror({
   }
   if (metadata) {
     const id = snapshot(dir, {
+      reviews: reviewRefs ? reviews : undefined,
       ...metadata,
       refs: Object.fromEntries(desired),
     });
@@ -144,6 +200,7 @@ export function mirror({
     if (exact && ref !== archive)
       leases.set(ref, `--force-with-lease=${ref}:${current.get(ref) ?? ""}`);
   }
+  const updates = changes.length;
   if (exact)
     for (const [ref, id] of current) {
       if (
@@ -155,13 +212,14 @@ export function mirror({
       changes.push(":" + ref);
       leases.set(ref, `--force-with-lease=${ref}:${id}`);
     }
-  if (!dryRun) {
-    if (lfs) {
+  function push(specs) {
+    if (dryRun) return;
+    if (lfs && specs.length && specs[0][0] !== ":") {
       run("lfs", "fetch", "--all", source);
       run("lfs", "push", "--all", target, ...desired.values());
     }
-    for (let i = 0; i < changes.length; i += 256) {
-      const batch = changes.slice(i, i + 256);
+    for (let i = 0; i < specs.length; i += 256) {
+      const batch = specs.slice(i, i + 256);
       const guards = batch
         .map((spec) => leases.get(spec.split(":")[1]))
         .filter(Boolean);
@@ -169,9 +227,18 @@ export function mirror({
     }
   }
   return {
+    update: () => push(changes.slice(0, updates)),
+    prune: () => push(changes.slice(updates)),
     changes,
     branches: [...desired.keys()]
       .filter((r) => r.startsWith("refs/heads/"))
       .map((r) => r.slice(11)),
   };
+}
+
+export function mirror(options) {
+  const { update, prune, ...result } = prepareMirror(options);
+  update();
+  prune();
+  return result;
 }

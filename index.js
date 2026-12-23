@@ -9,7 +9,7 @@ import {
 import { resolve, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { endpoint, isPrivate, validPart } from "./src/providers.js";
-import { digest, mirror } from "./src/git.js";
+import { digest, mirror, prepareMirror, readArchive } from "./src/git.js";
 import { reconcile } from "./src/reconcile.js";
 
 export { providers } from "./src/providers.js";
@@ -31,6 +31,8 @@ function mappings(names, from, to, config) {
     const key = (url) => url.replace(/\.git\/?$/, "").toLowerCase();
     if (targets.has(key(target)) || sources.has(key(source)))
       throw Error("Repository mapping collision");
+    if (from.apiKey) sources.add(key(from.apiKey(name)));
+    if (to.apiKey) targets.add(key(to.apiKey(dest)));
     sources.add(key(source));
     targets.add(key(target));
     plans.push({ name, dest, source, target });
@@ -52,23 +54,47 @@ async function once(config, from, to, plan, log) {
   if (!sourceRepo) throw Error("Source repository not found");
   const sourceApi = from.tracker(name, sourceRepo);
   const sourceId = config.source.identity ?? source;
-  const data = config.source.snapshot
-    ? JSON.parse(readFileSync(config.source.snapshot, "utf8"))
-    : {
-        sourceId,
-        repo: sourceRepo,
-        ...(sourceApi ? await sourceApi.read() : { records: [], extra: {} }),
-      };
+  const data = config.source.archiveBranch
+    ? readArchive(dir, source, config.source.archiveBranch)
+    : config.source.snapshot
+      ? JSON.parse(readFileSync(config.source.snapshot, "utf8"))
+      : {
+          sourceId,
+          repo: sourceRepo,
+          ...(sourceApi ? await sourceApi.read() : { records: [], extra: {} }),
+        };
+  if (!data.sourceId || !data.repo || !Array.isArray(data.records))
+    throw Error("Invalid metadata archive");
+  const confidential = data.records.some(
+    (item) =>
+      item.raw?.confidential ||
+      item.comments?.some(
+        (note) => note.raw?.internal || note.raw?.confidential,
+      ),
+  );
+  const restricted =
+    confidential ||
+    isPrivate(data.repo) ||
+    (!from.gitOnly && isPrivate(sourceRepo));
   let targetRepo = await to.lookup(dest);
+  const created = !targetRepo;
   if (!targetRepo) {
     log("create repository " + dest);
     if (dryRun) return;
-    targetRepo = await to.create(dest, data.repo);
+    targetRepo = await to.create(dest, { ...data.repo, private: restricted });
     if (!targetRepo) throw Error("Creation returned no repository");
   }
-  if (isPrivate(data.repo) && !isPrivate(targetRepo))
+  if (restricted && !isPrivate(targetRepo))
     throw Error("Refusing private to public sync");
-  const git = mirror({
+  const git = prepareMirror({
+    sourceArchiveBranch: config.source.archiveBranch,
+    reviewRefs:
+      sourceApi &&
+      (from.dialect === "github"
+        ? "pull"
+        : from.dialect === "gitlab"
+          ? "merge-requests"
+          : undefined),
     dir,
     source,
     target,
@@ -79,6 +105,19 @@ async function once(config, from, to, plan, log) {
     lfs,
     extraRefs,
   });
+  git.update();
+  const defaultBranch = data.repo.default_branch ?? data.repo.mainbranch?.name;
+  if (
+    !dryRun &&
+    (created || exact) &&
+    defaultBranch &&
+    defaultBranch !==
+      (targetRepo.default_branch ?? targetRepo.mainbranch?.name) &&
+    git.branches.includes(defaultBranch)
+  ) {
+    await to.setDefaultBranch(dest, defaultBranch);
+  }
+  git.prune();
   log(`${name} → ${dest}: ${git.changes.length} ref changes (backup ${dir})`);
   const api = to.tracker(dest, targetRepo);
   if (!api || !data.records.length) return;
@@ -107,6 +146,8 @@ export async function sync(config, { transport, log = console.log } = {}) {
     if (config[key] !== undefined && typeof config[key] !== "boolean")
       throw Error(key + " must be boolean");
   }
+  if (config.source.snapshot && config.source.archiveBranch)
+    throw Error("Choose a snapshot or an archive branch");
   if ((config.source.identity || config.source.snapshot) && !config.source.repo)
     throw Error(
       "An explicit source identity or snapshot requires one repository",

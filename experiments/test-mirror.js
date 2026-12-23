@@ -36,16 +36,27 @@ test("a real mirror preserves refs, history and destination-only work unless exa
   src("commit", "-qm", "second", "--allow-empty");
   sync();
   assert.match(dst("show-ref"), /extra/);
+  const second = src("rev-parse", "HEAD");
   src("reset", "--hard", "HEAD~");
   assert.throws(() => sync(), /rejected/);
   sync({ exact: true });
   assert.equal(src("show-ref"), dst("show-ref"));
+  assert.equal(
+    git("-C", dir, "rev-parse", "refs/git-hosting-sync/history/" + second),
+    second,
+  );
+  src("update-ref", "refs/pull/42/head", second);
   const archive = {
+    reviewRefs: "pull",
     metadata: { issues: [{ title: "first" }] },
     archiveBranch: "backup",
   };
   sync(archive);
   assert.deepEqual(sync(archive).changes, []);
+  assert.deepEqual(JSON.parse(dst("show", "backup:snapshot.json")).reviews, {
+    42: second,
+  });
+  assert.doesNotMatch(dst("show-ref"), /refs\/pull/);
   archive.metadata.issues[0].title = "edited";
   sync(archive);
   assert.equal(

@@ -59,6 +59,9 @@ export function endpoint(config, transport) {
   const dialect = config.dialect ?? family;
   if (!Object.values(profiles).some(([d]) => d === dialect))
     throw Error("Unsupported API dialect");
+  if (config.repo !== undefined) validPart(config.repo);
+  if (config.repo && config.repositories)
+    throw Error("Use either repo or repositories");
   const owner = config.owner;
   if (dialect !== "radicle")
     for (const part of owner.split("/")) validPart(part);
@@ -212,6 +215,15 @@ export function endpoint(config, transport) {
   }
   return {
     owner,
+    apiKey: gitOnly ? null : (name) => api.replace(/\/$/, "") + path(name),
+    async setDefaultBranch(name, branch) {
+      if (gitOnly || gf) return;
+      await http.call(
+        path(name),
+        gl || bb ? "PUT" : "PATCH",
+        bb ? { mainbranch: { name: branch } } : { default_branch: branch },
+      );
+    },
     discover,
     lookup,
     create,
