@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { endpoint } from "../src/providers.js";
+
+function fixture(config, responses) {
+  const calls = [];
+  const host = endpoint(
+    { kind: "org", owner: "dev", ...config },
+    async (url, options) => {
+      calls.push({
+        url,
+        method: options.method,
+        body: options.body && JSON.parse(options.body),
+        headers: options.headers,
+      });
+      assert.ok(responses.length, "Unexpected request " + url.pathname);
+      const value = responses.shift();
+      return value instanceof Response ? value : Response.json(value);
+    },
+  );
+  return { calls, host };
+}
+
+test("all pages of organization repositories, including private repositories, and owner filtering", async () => {
+  const row = (name) => ({ name, owner: { login: "dev" } });
+  const { host, calls } = fixture({ provider: "github" }, [
+    Response.json([row("a")], {
+      headers: {
+        link: '<https://api.github.com/orgs/dev/repos?page=2>; rel="next"',
+      },
+    }),
+    [row("b"), { name: "ignore", owner: { login: "other" } }],
+    new Response(null, { status: 404 }),
+    { name: "b", private: true },
+  ]);
+  assert.deepEqual(await host.discover(), ["a", "b"]);
+  assert.equal(await host.lookup("b"), null);
+  await host.create("b", { private: true });
+  assert.equal(calls[3].body.private, true);
+  assert.equal(calls[3].url.pathname, "/orgs/dev/repos");
+});
+
+test("do not leak credentials on foreign pagination or treat errors as missing repositories", async () => {
+  const { host, calls } = fixture({ provider: "github" }, [
+    Response.json([], {
+      headers: { link: '<https://foreign.invalid/>; rel="next"' },
+    }),
+    new Response(null, { status: 403 }),
+  ]);
+  await assert.rejects(host.discover(), /Cross-origin/);
+  await assert.rejects(host.lookup("x"), /403/);
+  assert.equal(calls.length, 2);
+});
+
+test("GitLab resolves nested namespaces and uses local merge request IDs for notes and updates", async () => {
+  const raw = {
+    iid: 3,
+    id: 99,
+    title: "Change",
+    description: "text",
+    state: "opened",
+    source_branch: "topic",
+    target_branch: "main",
+  };
+  const { host, calls } = fixture(
+    { provider: "gitlab", owner: "dev/sub", extras: [] },
+    [
+      [{ namespace: { full_path: "dev/sub" }, path: "x" }],
+      { id: 7, full_path: "dev/sub" },
+      {},
+      [],
+      [raw],
+      [{ id: 1, body: "ok" }],
+      { ...raw, state: "closed" },
+    ],
+  );
+  assert.deepEqual(await host.discover(), ["x"]);
+  await host.create("x", { private: true });
+  assert.equal(calls[2].body.namespace_id, 7);
+  const api = host.tracker("x", {});
+  const {
+    records: [pr],
+  } = await api.read();
+  assert.equal(pr.comments[0].body, "ok");
+  assert.equal(
+    calls[5].url.pathname,
+    "/api/v4/projects/dev%2Fsub%2Fx/merge_requests/3/notes",
+  );
+  await api.save({ ...pr, state: "closed" }, pr);
+  assert.equal(calls[6].body.state_event, "close");
+});
+
+for (const provider of [
+  "github",
+  "forgejo",
+  "codeberg",
+  "gitverse",
+  "gitcode",
+  "gitee",
+  "crada",
+]) {
+  test(provider + " compatible user, issue and PR endpoints", async () => {
+    const options =
+      provider === "forgejo"
+        ? { web: "https://example.org" }
+        : provider === "crada"
+          ? {
+              web: "https://example.org",
+              api: "https://example.org/api/v1",
+              dialect: "forgejo",
+            }
+          : {};
+    const issue = { number: 1, title: "a", state: "open", body: "x" };
+    const pr = {
+      ...issue,
+      number: 2,
+      head: { ref: "b", repo: { id: 1 } },
+      base: { ref: "main", repo: { id: 1 } },
+    };
+    const { host, calls } = fixture({ provider, ...options, kind: "user" }, [
+      [{ name: "r", owner: { login: "dev" } }],
+      [issue, { ...pr, pull_request: {} }],
+      [pr],
+      issue,
+      pr,
+      {},
+    ]);
+    assert.deepEqual(await host.discover(), ["r"]);
+    const api = host.tracker("r", {});
+    const rows = await api.items();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[1].head, "b");
+    assert.equal(calls[1].url.searchParams.get("state"), "all");
+    await api.save(rows[0]);
+    await api.save(rows[1]);
+    await api.comment(rows[0], "hello");
+    assert.match(calls[0].url.pathname, /users\/dev\/repos$/);
+    assert.equal(calls[4].body.base, "main");
+    assert.equal(calls[5].body.body, "hello");
+  });
+}
+
+test("GitFlic HAL issue pagination, alias normalization and discussions", async () => {
+  const page = (i, title) => ({
+    _embedded: {
+      issueModelList: [{ localId: i + 1, title, status: { id: "OPEN" } }],
+    },
+    page: { number: i, totalPages: 2 },
+  });
+  const { host, calls } = fixture({ provider: "gitflic" }, [
+    page(0, "A"),
+    page(1, "B"),
+    { page: { totalElements: 0, totalPages: 0 } },
+    {},
+  ]);
+  assert.equal(host.normalize("r.x"), "r-x");
+  const api = host.tracker("r-x", {});
+  const rows = await api.items();
+  assert.equal(rows.length, 2);
+  await api.comment(rows[1], "hello");
+  assert.equal(
+    calls[3].url.pathname,
+    "/project/dev/r-x/issue-discussion/2/create",
+  );
+  assert.equal(calls[3].body.note, "hello");
+});
+
+test("Bitbucket Cloud follows next and enumerates all pull states", async () => {
+  const { host, calls } = fixture({ provider: "bitbucket" }, [
+    {
+      values: [{ slug: "a" }],
+      next: "https://api.bitbucket.org/2.0/repositories/dev?page=2",
+    },
+    { values: [{ slug: "b" }] },
+    ...Array(4).fill({ values: [] }),
+  ]);
+  assert.deepEqual(await host.discover(), ["a", "b"]);
+  await host.tracker("a", { has_issues: false }).items();
+  assert.equal(calls[4].url.searchParams.get("state"), "DECLINED");
+});
