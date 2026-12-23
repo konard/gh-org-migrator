@@ -24,6 +24,8 @@ function runMigration(script, answers) {
       git(["push", "-q", "origin", "main"], clone);
       git(["reset", "--hard", "HEAD~"], clone);
 
+      // A connection failure must never trigger even explicitly enabled resets.
+      env.SOURCE_PULL_STRATEGY = "stash-reset";
       env.PUSH_TEST_PROMPTS = path.join(directory, "prompts");
       env.PUSH_TEST_ANSWERS = JSON.stringify(answers);
       env.REAL_GIT_PATH = env.PATH;

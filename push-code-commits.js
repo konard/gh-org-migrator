@@ -5,7 +5,7 @@ import path from "path";
 import { config } from "dotenv";
 import simpleGit from "simple-git";
 import inquirer from "inquirer";
-import { pullSourceBranch } from "./pull-source-branch.js";
+import { pullSourceBranch, pullAndMergeOriginBranch } from "./pull-source-branch.js";
 import { sleep, readJSON } from "./lib.js";
 
 // Load environment variables
@@ -20,8 +20,8 @@ if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   process.exit(1);
 }
 
-// Initialize simple-git
-const git = simpleGit();
+// Keep Git diagnostics stable for source pull recovery across locales.
+const git = simpleGit().env({ ...process.env, LC_ALL: "C" });
 
 // Path to the input data directory
 const INPUT_DIR = path.join(process.cwd(), "data", SOURCE_ORGANIZATION);
@@ -68,47 +68,7 @@ export async function pullAllLocalBranches(repoDir) {
   const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branch of localBranches.all) {
     await git.cwd(repoDir).checkout(branch);
-    await pullSourceBranch(git, repoDir, branch, pullAndMergeOriginBranch);
-  }
-}
-
-// Name the remote branch explicitly; replacing origin removes upstream settings.
-async function pullAndMergeOriginBranch(repoDir, branchName) {
-  const mergeHeadPath = path.resolve(
-    repoDir,
-    (await git.cwd(repoDir).raw(["rev-parse", "--git-path", "MERGE_HEAD"])).trim(),
-  );
-  if (fs.existsSync(mergeHeadPath)) {
-    throw new Error(`Finish the existing merge before retrying branch ${branchName}.`);
-  }
-  if (!(await git.cwd(repoDir).status()).isClean()) {
-    throw new Error(`Commit or stash local changes before retrying branch ${branchName}.`);
-  }
-
-  console.log(`Pulling and merging latest changes from origin/${branchName}...`);
-  try {
-    // Explicitly merge rather than rebase, including when pull.ff=only is configured.
-    await git.cwd(repoDir).pull("origin", branchName, {
-      "--no-rebase": null,
-      "--ff": null,
-      "--no-edit": null,
-    });
-    console.log(`Successfully pulled latest changes for branch: ${branchName}`);
-  } catch (error) {
-    if (fs.existsSync(mergeHeadPath)) {
-      try {
-        await git.cwd(repoDir).raw(["merge", "--abort"]);
-      } catch (abortError) {
-        throw new Error(
-          `Could not synchronize origin/${branchName}: ${error.message}\nCould not abort the merge: ${abortError.message}`,
-          { cause: error },
-        );
-      }
-    }
-    throw new Error(
-      `Could not synchronize origin/${branchName}; push was not retried. Resolve the branch histories before running again.\n${error.message}`,
-      { cause: error },
-    );
+    await pullSourceBranch(git, repoDir, branch);
   }
 }
 
@@ -159,7 +119,7 @@ export async function pushAllLocalBranches(repoDir) {
           throw error;
         }
         if (needsSynchronization) {
-          await pullAndMergeOriginBranch(repoDir, branchName);
+          await pullAndMergeOriginBranch(git, repoDir, branchName);
         }
       }
     } while (tryAgain);
