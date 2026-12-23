@@ -175,7 +175,7 @@ test("Bitbucket Cloud follows next and enumerates all pull states", async () => 
     ...Array(4).fill({ values: [] }),
   ]);
   assert.deepEqual(await host.discover(), ["a", "b"]);
-  await host.tracker("a", { has_issues: false }).items();
+  await host.tracker("a", { has_issues: true }).items();
   assert.equal(calls[4].url.searchParams.get("state"), "DECLINED");
 });
 

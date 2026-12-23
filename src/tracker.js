@@ -82,8 +82,10 @@ export function tracker({
             ? "/pullrequests"
             : "/pulls");
   const path = (item) => collection(item.type) + "/" + enc(item.number);
+  // Bitbucket Cloud retired issues (CHANGE-3071). The repository flag can
+  // still be true, and GET /issues then returns 410 even for public repos.
   const issueEnabled =
-    repo.has_issues !== false && repo.issues_enabled !== false;
+    !bb && repo.has_issues !== false && repo.issues_enabled !== false;
   const pullsEnabled =
     repo.has_pull_requests !== false && repo.merge_requests_enabled !== false;
   async function items() {
@@ -194,20 +196,13 @@ export function tracker({
       }
     } else if (bb) {
       if (old) method = "PUT";
-      data = pr
-        ? {
-            title,
-            description: body,
-            source: { branch: { name: head } },
-            destination: { branch: { name: target } },
-          }
-        : {
-            title,
-            content: { raw: body },
-            state: state === "closed" ? "resolved" : "open",
-            kind: old?.raw.kind ?? "task",
-            priority: old?.raw.priority ?? "major",
-          };
+      if (!pr) throw Error("Bitbucket Cloud issues are retired");
+      data = {
+        title,
+        description: body,
+        source: { branch: { name: head } },
+        destination: { branch: { name: target } },
+      };
     } else {
       if (pr) {
         data.base = target;
@@ -268,7 +263,7 @@ export function tracker({
       });
       if (!result.data?.deleteIssue || result.errors)
         throw Error("GitHub refused issue deletion");
-    } else if (gl || gf || forge || bb)
+    } else if (gl || gf || forge)
       await call(path(item) + (gf ? "/delete" : ""), "DELETE");
     else await save({ ...item, state: "closed" }, item);
   }

@@ -135,10 +135,13 @@ export function endpoint(config, transport) {
     return rows
       .filter(
         (r) =>
-          (r.owner.login ?? r.owner.username).toLowerCase() ===
-          owner.toLowerCase(),
+          (
+            r.full_name?.split("/")[0] ??
+            r.owner.login ??
+            r.owner.username
+          ).toLowerCase() === owner.toLowerCase(),
       )
-      .map((r) => validPart(r.name));
+      .map((r) => validPart(r.path ?? r.name));
   }
   async function lookup(name) {
     if (gitOnly) return { name, private: true };
