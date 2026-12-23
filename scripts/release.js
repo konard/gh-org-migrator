@@ -1,4 +1,10 @@
-import { readFileSync, readdirSync, writeFileSync, unlinkSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  unlinkSync,
+} from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -12,6 +18,7 @@ const git = (...args) => run("git", ...args);
 const levels = ["major", "minor", "patch"];
 
 export function changes() {
+  if (!existsSync(".changeset")) return [];
   return readdirSync(".changeset")
     .filter((n) => n.endsWith(".md"))
     .sort()
@@ -69,10 +76,10 @@ export function pack(dry = true) {
   return tar;
 }
 
-async function lookup(url, headers = {}) {
+async function lookup(url, headers = {}, request = fetch) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(url, {
+      const response = await request(url, {
         headers,
         signal: AbortSignal.timeout(15000),
       });
@@ -93,15 +100,14 @@ async function lookup(url, headers = {}) {
   }
 }
 
-async function preflight() {
-  const env = process.env;
+export async function preflight(env = process.env, request = fetch) {
   const pkg = manifest();
   const problems = [];
   if (!pkg.repository.url.endsWith("/" + env.GITHUB_REPOSITORY + ".git"))
     problems.push(
       "Complete the transfer and match package.json repository to GITHUB_REPOSITORY",
     );
-  if (!(await lookup(registry + "/" + pkg.name)))
+  if (!(await lookup(registry + "/" + pkg.name, {}, request)))
     problems.push(
       "Publish git-hosting-sync manually once, then configure npm trusted publishing for test.yml",
     );
@@ -110,11 +116,15 @@ async function preflight() {
   if (problems.length) throw Error(problems.join("\n"));
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   url.searchParams.set("audience", "npm:registry.npmjs.org");
-  const token = await lookup(url, {
-    Authorization: "Bearer " + env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
-  });
+  const token = await lookup(
+    url,
+    {
+      Authorization: "Bearer " + env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    },
+    request,
+  );
   if (!token?.value) throw Error("GitHub OIDC token unavailable");
-  const check = await fetch(
+  const check = await request(
     registry + "/-/npm/v1/oidc/token/exchange/package/" + pkg.name,
     {
       method: "POST",
