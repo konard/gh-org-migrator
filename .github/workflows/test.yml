@@ -4,32 +4,173 @@ on:
   push:
     branches: [main, issue-5-3bad9ac8]
   pull_request:
+    types: [synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish a validated release from main
+        default: false
+  schedule:
+    - cron: "31 5 * * 1"
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Node.js ${{ matrix.node-version }}
-    runs-on: ubuntu-latest
+  detect:
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      docs: ${{ steps.diff.outputs.docs }}
+      workflow: ${{ steps.diff.outputs.workflow }}
+      full: ${{ steps.diff.outputs.full }}
+      base: ${{ steps.diff.outputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check merge preview includes the current base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: |
+          git merge-base --is-ancestor "origin/$BASE_BRANCH" HEAD || {
+            echo "::error::Merge the latest base branch and rerun checks"
+            exit 1
+          }
+          echo "::notice::npm credentials are only checked on main release runs"
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ github.event.action }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: bash scripts/changes.sh
+
+  preflight:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node scripts/release.js preflight
+
+  fast:
+    needs: [detect, preflight]
+    if: >-
+      !cancelled() && needs.detect.result == 'success' &&
+      (needs.preflight.result == 'success' || needs.preflight.result == 'skipped')
+    concurrency:
+      group: fast-${{ github.event.action == 'synchronize' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan tracked files for secrets
+        run: |
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/leaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/leaks.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/leaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir --redact .
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Validate code, documentation, changesets and package
+        env:
+          COMPARE_BASE: ${{ needs.detect.outputs.base }}
+        run: npm run check
+      - name: Audit locked dependencies
+        if: needs.detect.outputs.code == 'true'
+        run: npm audit --package-lock-only --audit-level=high
+      - name: Fast regressions
+        if: needs.detect.outputs.code == 'true' && needs.detect.outputs.full != 'true'
+        run: npm run test:fast
+      - name: Lint actions and embedded shell
+        if: needs.detect.outputs.workflow == 'true'
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+      - name: Workflow security review
+        if: needs.detect.outputs.workflow == 'true'
+        run: pipx run --spec zizmor==1.33.1 zizmor --offline --format github --min-confidence medium .github/workflows
+
+  full:
+    needs: [detect, fast]
+    if: >-
+      !cancelled() && needs.fast.result == 'success' && needs.detect.outputs.full == 'true'
+      && (needs.detect.outputs.code == 'true' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         node-version: [22, 24]
+    name: Node.js ${{ matrix.node-version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          # The issue regression compares the historical CLI with today's CLI.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
-      - name: Check JavaScript syntax
+      - name: Smoke test installed tarball
         run: |
-          for source in *.js experiments/*.js; do
-            node --check "$source"
-          done
+          archive=$(npm pack --silent)
+          npm install --prefix "$RUNNER_TEMP/install" --ignore-scripts --no-audit "./$archive"
+          cd "$RUNNER_TEMP/install"
+          node_modules/.bin/git-hosting-sync --help
+          node --input-type=module -e 'import { sync } from "git-hosting-sync"; if(typeof sync !== "function") process.exit(1)'
+
+  release:
+    needs: [preflight, fast, full]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+      && needs.preflight.result == 'success' && needs.fast.result == 'success' && needs.full.result == 'success'
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Publish with npm trusted publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          node scripts/release.js publish

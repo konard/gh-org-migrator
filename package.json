@@ -13,7 +13,10 @@
   },
   "scripts": {
     "start": "node cli.js",
-    "test": "node test-lib.js && node --test --test-concurrency=1 experiments/test-*.js"
+    "test": "node test-lib.js && node --test --test-concurrency=1 experiments/test-*.js",
+    "check": "eslint . && prettier --check \"**/*.js\" \".github/**/*.yml\" && node scripts/quality.js && node scripts/release.js pack",
+    "hooks": "git config core.hooksPath .githooks",
+    "test:fast": "node test-lib.js && node --test --test-concurrency=1 experiments/test-issue-replay.js experiments/test-providers.js experiments/test-reconcile.js experiments/test-release.js"
   },
   "dependencies": {
     "@octokit/rest": "^21.0.1",

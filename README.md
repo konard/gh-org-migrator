@@ -1,7 +1,75 @@
-# gh-org-migrator (GitHub Organization Migrator)
-A tool to migrate organization
+# git-hosting-sync
 
-# JavaScript version (the only one recommended at the moment)
+Synchronize Git repositories and discussions across hosts or to a renamed backup on the same host. Start with a dry run and use a dedicated destination. The original migration commands remain available below.
+
+## Installation
+
+Use Node.js 22.13 or later and Git. Install the package by name first. After transfer, the fallback is [github.com/link-foundation/git-hosting-sync](https://github.com/link-foundation/git-hosting-sync).
+
+```bash
+npm install --global git-hosting-sync || npm install --global github:link-foundation/git-hosting-sync
+git-hosting-sync --help
+```
+
+From a checkout, use `npm ci` and replace `git-hosting-sync` with `node cli.js`.
+
+## Synchronization
+
+Here is a [single repository backup](examples/repository.json). Use a source token for private repositories.
+
+```json
+{
+  "source": { "provider": "github", "kind": "user", "owner": "example-user", "repo": "project" },
+  "target": { "provider": "github", "kind": "user", "owner": "example-user", "repo": "project-backup", "tokenEnv": "TARGET_TOKEN" }
+}
+```
+
+Save the JSON as `sync.json`. Set `TARGET_TOKEN` in the environment or an untracked `.env`. Grant only the API permissions needed for reading, creating repositories and writing discussions. Deletion requires additional rights. Git uses its own credential helper or SSH agent. Keep secrets out of configuration files and URLs. Review the source before pushing to a destination that runs CI on incoming branches.
+
+```bash
+git-hosting-sync -c sync.json --dry-run
+git-hosting-sync -c sync.json
+git-hosting-sync -c sync.json --watch 300 --auto-fix
+```
+
+- Omit both `repo` fields for an entire user or organization. Use `kind: "org"` for organizations, GitLab groups and Bitbucket workspaces. See the [organization example](examples/organization.json). Set `source.repositories` to an explicit list of names to restrict discovery. Map names with a top-level `rename` object. The complete mapping is checked for collisions before writing.
+- The watcher rediscovers repositories after each interval in seconds and runs them sequentially. Ctrl-C requests a stop after the current pass. One-shot runs return nonzero on errors, and the watcher reports failures before the next cycle. An interrupted writer may leave a lock directory in the cache. Verify the writer has exited before removing its `.lock` directory.
+- `--dry-run` avoids remote writes. It may fetch objects and create local backups. For a missing repository the plan stops at creation. Use `--debug` for API methods and paths. Keep logs private.
+- Default pushes accept fast-forwards and new refs. **`--exact` permits replacing history and pruning target-only branches, tags and notes, even for an empty source.** It checks the destination object IDs observed before the push. Protected refs and races can reject a push. Rerun after resolving the conflict. Set `extraRefs` to additional top-level namespaces such as `["bugs"]` only if both hosts support them. Set `lfs: true` to transfer LFS objects using Git LFS.
+- Issues and PRs use source identity markers. A second run updates managed text and state, preserves local edits and appends missing comments. Retain the cache for identity recovery if a marker is removed. `--auto-fix` also checks for redundant copies. A duplicate must have the same content, authenticated author, unchanged timestamps and no detected independent activity. Matching titles alone never qualify. APIs without PR deletion can only close redundant PRs. Avoid concurrent edits during cleanup since APIs do not offer atomic compare-and-delete.
+- Native open PRs require matching branches in the same repository. Forks, previously merged or closed PRs and missing branches get an attributed issue with branch details when possible. Reviews and inline text are copied as discussion comments. The tool never merges code to simulate a historical merge. Authors, votes, merge commits, timestamps, labels and provider-only fields are retained in the snapshot where returned by the source. Destination activity and unrelated records are preserved. Exact Git mode does not delete tracker records.
+
+### Providers and backups
+
+| Provider keys | API and transport |
+| --- | --- |
+| `github`, `gitlab`, `gitlab-cn`, `framagit` | GitHub REST or GitLab v4, including org or group discovery |
+| `forgejo`, `gitea`, `codeberg` | Forgejo-compatible v1. Supply `web` for private installations |
+| `gitee`, `gitcode`, `atomgit` | Gitee and GitCode v5 profiles |
+| `gitflic`, `gitverse` | GitFlic project and discussion APIs and GitVerse versioned REST. Set `mine: true` for GitFlic's authenticated project list |
+| `bitbucket` | Bitbucket Cloud 2.0. Tracker availability depends on the workspace |
+| `crada`, `coding`, `sourcecraft`, `sourcehut`, `sourceforge`, `radicle`, `git-ssb`, `git-bug`, `git` | Explicit Git endpoints or remote helpers. Supply an existing target and a source inventory. Use an archive branch to carry discussions |
+
+Each endpoint accepts `web`, `api`, `git` and `tokenEnv`. Use a `git` template such as `git@forge.example.org:{owner}/{repo}.git` or an absolute local path for each side. Install the appropriate remote helper for distributed protocols. See [distributed backup](examples/distributed.json). Set `dialect` to a compatible API family (e.g. `forgejo` with `api` ending in `/api/v1`) for custom installations. Crada requires an explicit endpoint. Its native API contract remains unverified. Set `metadata: false` on an endpoint to skip tracker operations. Set `source.extras` to repository collection names to archive. GitHub, GitLab and Forgejo default to labels, milestones and releases. Some hosts restrict endpoints. The [case study](dev/log/issues/11/pulls/12/README.md) records verification limits.
+
+The bare cache under `data/git-hosting-sync` (override with `directory`) contains source refs and a history of snapshots. Use a private, persistent volume. Raw API responses can contain private text and author details. An optional top-level `archiveBranch` such as `backup/metadata` sends this history to the target too. Use a dedicated branch and retain the cache for fast-forward updates.
+
+```bash
+git -C "$BACKUP_DIR" show refs/git-hosting-sync/archive:snapshot.json > snapshot.json
+git -C "$BACKUP_DIR" log refs/git-hosting-sync/archive
+```
+
+To import a snapshot, set `source.snapshot` to its path and point the single source repository at the corresponding Git backup. Use `source.identity` to keep a stable source key if changing transport URLs. The JavaScript API exports `sync(config)` and `watch(config, { interval, signal })`.
+
+## Publishing
+
+1. After transfer, verify the package repository URL and available name. Run `npm ci`, `npm run check`, `npm test` and inspect `npm pack --dry-run`. The maintainer performs the first `npm publish --access public` manually.
+2. In [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), authorize GitHub Actions for `link-foundation/git-hosting-sync`, workflow **test.yml**. Allow the Actions bot to push version metadata to main under repository rules. No npm token is stored in CI.
+3. For each production change add a separate `.changeset/<name>.md` with YAML front matter containing `"git-hosting-sync": patch`, `minor` or `major`, then a blank line and release notes. Keep the current package version in PRs. The release job takes the highest bump, updates the changelog and locks, publishes with provenance and verifies registry integrity before creating a GitHub release. Manual dispatch defaults to checks only. Select publish on main to retry.
+
+Install Gitleaks and run `npm run hooks` to enable local formatting, validation and staged secret checks. CI runs fast checks on new PR commits and the complete suite when marked ready, on main, on schedule and on manual runs.
+
+## Original GitHub and GitFlic commands
 
 0. Install dependencies
 
