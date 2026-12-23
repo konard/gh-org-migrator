@@ -19,7 +19,8 @@ const cache = createCache(
 // Load environment variables
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -43,7 +44,7 @@ export async function fetchAllIssues(repositoryName, page = 1, issues = []) {
   const { data: fetchedIssues } = await octokit.issues.listForRepo({
     owner: TARGET_ORGANIZATION,
     repo: repositoryName,
-    state: "open",
+    state: "all",
     per_page: 100,
     page,
   });
@@ -88,10 +89,15 @@ export async function getCachedIssues(repositoryName) {
 export async function issueExists(repositoryName, title, body) {
   try {
     const issues = await getCachedIssues(repositoryName);
-    return issues.some((i) => i.title === title && ((i.body || '').trim() === (body || '').trim()));
+    return issues.some(
+      (i) =>
+        !i.pull_request &&
+        i.title === title &&
+        (i.body || "").trim() === (body || "").trim(),
+    );
   } catch (error) {
     console.error(
-      `Error checking issue "${issue.title}" in repository ${repositoryName}: ${error.message}`,
+      `Error checking issue "${title}" in repository ${repositoryName}: ${error.message}`,
     );
     process.exit(1);
   }
@@ -118,6 +124,9 @@ export async function checkRateLimit() {
     console.log(
       `Rate limit: ${rateLimit.remaining}/${rateLimit.limit}, resets at ${new Date(rateLimit.reset * 1000)}`,
     );
+    if (rateLimit.remaining < 10) {
+      await sleep(Math.max(0, rateLimit.reset * 1000 - Date.now() + 10000));
+    }
     return rateLimit.remaining;
   } catch (error) {
     console.error(`Error checking rate limit: ${error.message}`);
@@ -132,27 +141,19 @@ export async function createIssues(repositoryName, issues) {
     const exists = await issueExists(repositoryName, issue.title, body);
     if (!exists) {
       try {
-        const remaining = await checkRateLimit();
-        if (remaining < 10) {
-          const waitTime =
-            new Date(response.headers["x-ratelimit-reset"] * 1000).getTime() -
-            new Date().getTime() +
-            10000;
-          console.log(
-            `Low rate limit remaining (${remaining}). Waiting until rate limit resets...`,
-          );
-          await sleep(waitTime);
-        }
-
+        await checkRateLimit();
         console.log(
           `Creating issue "${issue.title}" in repository ${repositoryName}...`,
         );
-        await octokit.issues.create({
+        const { data } = await octokit.issues.create({
           owner: TARGET_ORGANIZATION,
           repo: repositoryName,
           title: issue.title,
           body,
         });
+        const key = `${repositoryName}-issues`;
+        const cached = await cache.get(key);
+        if (cached) await cache.set(key, [...cached, data]);
         console.log(
           `Issue "${issue.title}" in repository ${repositoryName} is created.`,
         );
@@ -174,7 +175,10 @@ export async function createIssues(repositoryName, issues) {
 export async function pushIssuesForAllRepositories(repos) {
   for (const repo of repos) {
     const repositoryName = repo.name;
-    const issuesFilePath = path.join(INPUT_DIR, `${repositoryName}.issues.json`);
+    const issuesFilePath = path.join(
+      INPUT_DIR,
+      `${repositoryName}.issues.json`,
+    );
     const issues = readJSON(issuesFilePath);
     await createIssues(repositoryName, issues);
   }

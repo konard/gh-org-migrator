@@ -4,7 +4,7 @@ import { Octokit } from "@octokit/rest";
 import fs from "fs";
 import path from "path";
 import { config } from "dotenv";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 
 // Load environment variables
 config();

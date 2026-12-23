@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 
-import { Octokit } from "@octokit/rest";
 import path from "path";
 import { config } from "dotenv";
 import { pushAllRepositories } from "./push-repositories.js";
 import { pushCodeChangesForAllRepositories } from "./push-code-commits.js";
 import { pushIssuesForAllRepositories } from "./push-issues.js";
-import { readJSON, sleep } from "./lib.js";
+import { readJSON } from "./lib.js";
 
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(

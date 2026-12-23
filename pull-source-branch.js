@@ -7,7 +7,9 @@ import inquirer from "inquirer";
 export async function pullSourceBranch(git, repoDir, branch) {
   const strategy = process.env.SOURCE_PULL_STRATEGY ?? "merge";
   if (!["merge", "stash-reset", "stop", "retry"].includes(strategy)) {
-    throw new Error("SOURCE_PULL_STRATEGY must be merge, stash-reset, stop or retry.");
+    throw new Error(
+      "SOURCE_PULL_STRATEGY must be merge, stash-reset, stop or retry.",
+    );
   }
   while (true) {
     try {
@@ -22,8 +24,10 @@ export async function pullSourceBranch(git, repoDir, branch) {
       );
       if (/^(?:fatal: )?Not possible to fast-forward\b/im.test(error.message)) {
         if (strategy === "stop") throw error;
-        if (strategy === "merge") return pullAndMergeOriginBranch(git, repoDir, branch);
-        if (strategy === "stash-reset") return stashAndReset(git, repoDir, branch);
+        if (strategy === "merge")
+          return pullAndMergeOriginBranch(git, repoDir, branch);
+        if (strategy === "stash-reset")
+          return stashAndReset(git, repoDir, branch);
       }
       const { confirm } = await inquirer.prompt([
         {
@@ -46,7 +50,9 @@ async function stashAndReset(git, repoDir, branch) {
     throw new Error(`Refusing to reset ${branch}: current branch changed.`);
   }
   // Pin the commit fetched by this pull before running any stash hooks.
-  const source = (await repo.raw(["rev-parse", "--verify", "FETCH_HEAD^{commit}"])).trim();
+  const source = (
+    await repo.raw(["rev-parse", "--verify", "FETCH_HEAD^{commit}"])
+  ).trim();
   const backup = `refs/gh-org-migrator/backups/${randomUUID()}/${branch}`;
   await repo.raw(["update-ref", backup, "HEAD", ""]);
   console.log(`Saved local ${branch} at ${backup}`);
@@ -54,7 +60,9 @@ async function stashAndReset(git, repoDir, branch) {
   const message = await repo.raw(["stash", "push", "--all", "-m", backup]);
   console.log(message.trim());
   if ((await repo.raw(["status", "--porcelain", "--ignored"])).trim()) {
-    throw new Error(`Local changes remain after stashing. Refusing to reset ${branch}.`);
+    throw new Error(
+      `Local changes remain after stashing. Refusing to reset ${branch}.`,
+    );
   }
   await repo.reset(["--hard", source]);
   console.log(`Reset ${branch} to origin/${branch} (${source}).`);
@@ -64,16 +72,24 @@ async function stashAndReset(git, repoDir, branch) {
 export async function pullAndMergeOriginBranch(git, repoDir, branchName) {
   const mergeHeadPath = path.resolve(
     repoDir,
-    (await git.cwd(repoDir).raw(["rev-parse", "--git-path", "MERGE_HEAD"])).trim(),
+    (
+      await git.cwd(repoDir).raw(["rev-parse", "--git-path", "MERGE_HEAD"])
+    ).trim(),
   );
   if (fs.existsSync(mergeHeadPath)) {
-    throw new Error(`Finish the existing merge before retrying branch ${branchName}.`);
+    throw new Error(
+      `Finish the existing merge before retrying branch ${branchName}.`,
+    );
   }
   if (!(await git.cwd(repoDir).status()).isClean()) {
-    throw new Error(`Commit or stash local changes before retrying branch ${branchName}.`);
+    throw new Error(
+      `Commit or stash local changes before retrying branch ${branchName}.`,
+    );
   }
 
-  console.log(`Pulling and merging latest changes from origin/${branchName}...`);
+  console.log(
+    `Pulling and merging latest changes from origin/${branchName}...`,
+  );
   try {
     // Explicitly merge rather than rebase, including when pull.ff=only is configured.
     await git.cwd(repoDir).pull("origin", branchName, {
@@ -89,7 +105,7 @@ export async function pullAndMergeOriginBranch(git, repoDir, branchName) {
       } catch (abortError) {
         throw new Error(
           `Could not synchronize origin/${branchName}: ${error.message}\nCould not abort the merge: ${abortError.message}`,
-          { cause: error },
+          { cause: abortError },
         );
       }
     }

@@ -1,26 +1,28 @@
 #!/usr/bin/env node
 
 import { Octokit } from "@octokit/rest";
-import fs from 'fs';
-import path from 'path';
-import { config } from 'dotenv';
+import fs from "fs";
+import path from "path";
+import { config } from "dotenv";
 config();
 
 const { GITHUB_ACCESS_TOKEN, ORGANIZATION } = process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !ORGANIZATION) {
-  console.error("GITHUB_ACCESS_TOKEN and ORGANIZATION must be set in the .env file.");
+  console.error(
+    "GITHUB_ACCESS_TOKEN and ORGANIZATION must be set in the .env file.",
+  );
   process.exit(1);
 }
 
 const octokit = new Octokit({ auth: GITHUB_ACCESS_TOKEN });
 
-const OUTPUT_DIR = path.join(process.cwd(), 'data', ORGANIZATION);
+const OUTPUT_DIR = path.join(process.cwd(), "data", ORGANIZATION);
 if (!fs.existsSync(OUTPUT_DIR)) {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 }
 
-const REPOS_FILE_PATH = path.join(OUTPUT_DIR, 'org.repos.json');
+const REPOS_FILE_PATH = path.join(OUTPUT_DIR, "org.repos.json");
 
 function writeJSON(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
@@ -28,7 +30,7 @@ function writeJSON(filePath, data) {
 
 function readJSON(filePath) {
   if (fs.existsSync(filePath)) {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
   }
   return null;
 }
@@ -39,7 +41,7 @@ async function fetchPage(fetchFunction, fetchParams, headers) {
     return { data: response.data, headers: response.headers };
   } catch (error) {
     if (error.status === 304) {
-      console.log('No new data to fetch for this page since the last update.');
+      console.log("No new data to fetch for this page since the last update.");
       return { data: null, headers: null };
     } else {
       console.error(`Error fetching data: ${error.message}`);
@@ -57,7 +59,11 @@ async function fetchRepositories(pageHeaders) {
 
     while (true) {
       const headers = pageHeaders[page] || {};
-      const { data, headers: responseHeaders } = await fetchPage(octokit.repos.listForOrg, { org: ORGANIZATION, per_page: pageSize, page }, headers);
+      const { data, headers: responseHeaders } = await fetchPage(
+        octokit.repos.listForOrg,
+        { org: ORGANIZATION, per_page: pageSize, page },
+        headers,
+      );
 
       page++;
 
@@ -68,8 +74,9 @@ async function fetchRepositories(pageHeaders) {
       const pageData = {
         page: page - 1,
         etag: responseHeaders.etag,
-        lastModified: responseHeaders['last-modified'] || new Date().toISOString(),
-        repos: data
+        lastModified:
+          responseHeaders["last-modified"] || new Date().toISOString(),
+        repos: data,
       };
 
       allPagesData.push(pageData);
@@ -87,9 +94,9 @@ async function fetchRepositories(pageHeaders) {
 }
 
 function mergeData(existingPages, newPages) {
-  const pageMap = new Map(existingPages.map(page => [page.page, page]));
+  const pageMap = new Map(existingPages.map((page) => [page.page, page]));
 
-  newPages.forEach(newPage => {
+  newPages.forEach((newPage) => {
     pageMap.set(newPage.page, newPage);
   });
 
@@ -101,10 +108,10 @@ async function fetchOrUpdateRepositories() {
   let pageHeaders = {};
 
   if (existingData) {
-    existingData.pages.forEach(pageData => {
+    existingData.pages.forEach((pageData) => {
       pageHeaders[pageData.page] = {
-        'If-Modified-Since': pageData.lastModified,
-        'If-None-Match': pageData.etag,
+        "If-Modified-Since": pageData.lastModified,
+        "If-None-Match": pageData.etag,
       };
     });
   }
@@ -114,23 +121,25 @@ async function fetchOrUpdateRepositories() {
   if (newPages.length > 0) {
     let updatedPages;
     if (existingData) {
-      console.log('Existing repository data found. Merging with new data...');
+      console.log("Existing repository data found. Merging with new data...");
       updatedPages = mergeData(existingData.pages, newPages);
     } else {
-      console.log('No existing repository data found. Writing new data...');
+      console.log("No existing repository data found. Writing new data...");
       updatedPages = newPages;
     }
 
     writeJSON(REPOS_FILE_PATH, { pages: updatedPages });
   } else {
-    console.log('No new repositories to update.');
+    console.log("No new repositories to update.");
   }
 }
 
 async function main() {
   try {
     await fetchOrUpdateRepositories();
-    console.log(`Data fetching and updating completed. All data is stored in the ${OUTPUT_DIR} directory.`);
+    console.log(
+      `Data fetching and updating completed. All data is stored in the ${OUTPUT_DIR} directory.`,
+    );
   } catch (error) {
     console.error(`Unexpected error: ${error.message}`);
     process.exit(1);

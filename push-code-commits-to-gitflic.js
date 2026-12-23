@@ -3,7 +3,7 @@
 import fs from "fs";
 import path from "path";
 import { config } from "dotenv";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import inquirer from "inquirer";
 import { pullSourceBranch } from "./pull-source-branch.js";
 import { sleep, readJSON, gitFlicifyRepositoryName } from "./lib.js";
@@ -11,7 +11,8 @@ import { sleep, readJSON, gitFlicifyRepositoryName } from "./lib.js";
 // Load environment variables
 config();
 
-const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } = process.env;
+const { GITHUB_ACCESS_TOKEN, SOURCE_ORGANIZATION, TARGET_ORGANIZATION } =
+  process.env;
 
 if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
   console.error(
@@ -21,7 +22,15 @@ if (!GITHUB_ACCESS_TOKEN || !SOURCE_ORGANIZATION || !TARGET_ORGANIZATION) {
 }
 
 // Keep Git diagnostics stable for source pull recovery across locales.
-const git = simpleGit().env({ ...process.env, LC_ALL: "C" });
+// Keep diagnostic matching stable without passing arbitrary Git overrides.
+process.env.LC_ALL = "C";
+const git = simpleGit({
+  allowEnvironment: [
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_TERMINAL_PROMPT",
+  ],
+});
 
 // Path to the input data directory
 const INPUT_DIR = path.join(process.cwd(), "data", SOURCE_ORGANIZATION);
@@ -80,7 +89,7 @@ async function pushAllLocalBranches(repoDir) {
     // console.log({ remoteBranchName: branchName })
     await git.cwd(repoDir).checkout(branchName);
 
-    let tryAgain = false;
+    let tryAgain;
     do {
       try {
         const pushedBranches = await git
@@ -146,7 +155,9 @@ async function pushRepository(repositoryName) {
     // Empty repositories have no commits to push, and git refuses to push
     // nothing ("There is no tracking information", "No refs in common").
     if (await isEmptyRepository(repoDir)) {
-      console.log(`Repository ${updatedRepositoryName} is empty, nothing to push.`);
+      console.log(
+        `Repository ${updatedRepositoryName} is empty, nothing to push.`,
+      );
       return;
     }
 

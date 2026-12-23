@@ -26,14 +26,18 @@ for (const [platform, script] of [
         if (failStash) {
           env.REAL_GIT_PATH = env.PATH;
           env.PATH = context.directory + path.delimiter + env.PATH;
-          fs.writeFileSync(path.join(context.directory, "git"), `#!/bin/sh
+          fs.writeFileSync(
+            path.join(context.directory, "git"),
+            `#!/bin/sh
 export PATH="$REAL_GIT_PATH"
 if [ "$1" = stash ]; then
   echo "cannot save stash" >&2
   exit 1
 fi
 exec git "$@"
-`, { mode: 0o755 });
+`,
+            { mode: 0o755 },
+          );
         }
         const clone = path.join(dataDir, name);
         git(["commit", "-qm", "base", "--allow-empty"], clone);
@@ -53,19 +57,23 @@ exec git "$@"
       inspect({ git, dataDir, targets, source, localTip, env }) {
         const clone = path.join(dataDir, name);
         const target = targets[platform](name);
-        const refs = (prefix) => git(["for-each-ref", "--format=%(objectname)", prefix], clone).trim();
+        const refs = (prefix) =>
+          git(["for-each-ref", "--format=%(objectname)", prefix], clone).trim();
         const stash = refs("refs/stash");
         return {
-          prompted: env.PUSH_TEST_PROMPTS && fs.existsSync(env.PUSH_TEST_PROMPTS),
+          prompted:
+            env.PUSH_TEST_PROMPTS && fs.existsSync(env.PUSH_TEST_PROMPTS),
           localTip,
           sourceTip: git(["rev-parse", "main"], source(name)).trim(),
           history: git(["rev-list", "--all"], target).trim().split("\n"),
           main: refs("refs/heads/main"),
           backup: refs("refs/gh-org-migrator/backups"),
           statusText: git(["status", "--porcelain"], clone),
-          saved: stash && ["^2:tracked", ":tracked", "^3:new"].map(
-            (file) => git(["show", stash + file], clone),
-          ),
+          saved:
+            stash &&
+            ["^2:tracked", ":tracked", "^3:new"].map((file) =>
+              git(["show", stash + file], clone),
+            ),
         };
       },
     });
@@ -88,7 +96,10 @@ exec git "$@"
     assert.equal(result.main, result.sourceTip);
     assert.ok(result.history.includes(result.sourceTip));
     assert.ok(!result.history.includes(result.localTip));
-    assert.deepEqual(result[platform + "Refs"][name], ["refs/heads/main", "refs/heads/topic/next"]);
+    assert.deepEqual(result[platform + "Refs"][name], [
+      "refs/heads/main",
+      "refs/heads/topic/next",
+    ]);
   });
 
   test(`${platform} stops on divergence when recovery is disabled`, () => {

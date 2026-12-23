@@ -1,0 +1,15 @@
+{
+  "source": {
+    "provider": "github",
+    "kind": "org",
+    "owner": "example-source",
+    "tokenEnv": "SOURCE_TOKEN"
+  },
+  "target": {
+    "provider": "gitlab",
+    "kind": "org",
+    "owner": "example-backup",
+    "tokenEnv": "TARGET_TOKEN"
+  },
+  "rename": { "project": "project-backup" }
+}

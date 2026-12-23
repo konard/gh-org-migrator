@@ -1,25 +1,62 @@
 {
-  "name": "gh-org-migrator",
+  "name": "git-hosting-sync",
   "version": "0.0.1",
-  "description": "A tool to pull and push GitHub organization repositories and issues",
+  "description": "Back up and synchronize Git repositories, issues and pull requests across hosting providers",
   "main": "index.js",
   "type": "module",
   "bin": {
-    "gh-org-pull": "./pull.js",
-    "gh-org-push": "./push.js",
-    "gh-org-push-repos": "./push-repositories.js",
-    "gh-org-rm-repos": "./remove-repositories.js"
+    "git-hosting-sync": "cli.js",
+    "gh-org-pull": "pull.js",
+    "gh-org-push": "push.js",
+    "gh-org-push-repos": "push-repositories.js",
+    "gh-org-rm-repos": "remove-repositories.js"
   },
   "scripts": {
-    "start": "node index.js",
-    "test": "node test-lib.js && node --test experiments/test-gitflic-creation.js experiments/test-push-code-commits.js experiments/test-push-fix.js experiments/test-pull-error-handling.js experiments/test-pull-divergence.js"
+    "start": "node cli.js",
+    "test": "node test-lib.js && node --test --test-concurrency=1 experiments/test-*.js",
+    "check": "eslint . && prettier --check \"**/*.js\" \".github/**/*.yml\" && node scripts/quality.js && node scripts/release.js pack",
+    "hooks": "git config core.hooksPath .githooks",
+    "test:fast": "node test-lib.js && node --test --test-concurrency=1 experiments/test-issue-replay.js experiments/test-providers.js experiments/test-reconcile.js experiments/test-release.js"
   },
   "dependencies": {
     "@octokit/rest": "^21.0.1",
     "axios": "^1.7.7",
     "cache-manager": "^5.7.5",
     "dotenv": "^16.4.5",
-    "inquirer": "^10.1.2",
-    "simple-git": "^3.25.0"
+    "inquirer": "^12.11.1",
+    "simple-git": "^4.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "yaml": "^2.9.1"
+  },
+  "license": "Unlicense",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/link-foundation/git-hosting-sync.git"
+  },
+  "bugs": {
+    "url": "https://github.com/link-foundation/git-hosting-sync/issues"
+  },
+  "homepage": "https://github.com/link-foundation/git-hosting-sync#readme",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "src/",
+    "index.js",
+    "cli.js",
+    "lib.js",
+    "pull*.js",
+    "push*.js",
+    "remove-repositories.js",
+    "examples/*.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

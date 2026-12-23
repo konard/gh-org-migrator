@@ -1,0 +1,16 @@
+{
+  "source": {
+    "provider": "gitlab",
+    "kind": "org",
+    "owner": "gitlab-examples",
+    "repo": "review-apps-nomad"
+  },
+  "target": {
+    "provider": "git",
+    "kind": "user",
+    "owner": "backup",
+    "repo": "review-apps-nomad",
+    "git": "./data/backups/{repo}.git"
+  },
+  "archiveBranch": "backup/metadata"
+}
