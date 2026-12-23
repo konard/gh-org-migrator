@@ -158,7 +158,19 @@ LEVEL = Error
     );
     const src = "/repos/tester/source",
       dst = "/repos/tester/backup";
-    const issue = await api(src + "/issues", { title: "Issue", body: "body" });
+    const label = await api(src + "/labels", {
+      name: "triage",
+      color: "#123456",
+    });
+    const milestone = await api(src + "/milestones", {
+      title: "First release",
+    });
+    const issue = await api(src + "/issues", {
+      title: "Issue",
+      body: "body",
+      labels: [label.id],
+      milestone: milestone.id,
+    });
     const note = await api(src + "/issues/" + issue.number + "/comments", {
       body: "message",
     });
@@ -167,6 +179,8 @@ LEVEL = Error
     const pr = await api(src + "/pulls", {
       title: "Request",
       body: "text",
+      labels: [label.id],
+      milestone: milestone.id,
       head: "topic",
       base: "main",
     });
@@ -192,7 +206,14 @@ LEVEL = Error
     assert.equal(items.length, 1);
     const pulls = await api(dst + "/pulls");
     assert.equal(pulls.length, 1);
+    assert.equal((await api(dst + "/labels")).length, 1);
+    assert.equal((await api(dst + "/milestones")).length, 1);
     for (const item of [items[0], pulls[0]]) {
+      assert.deepEqual(
+        item.labels.map((row) => row.name),
+        ["triage"],
+      );
+      assert.equal(item.milestone.title, "First release");
       assert.equal(
         (await api(dst + "/issues/" + item.number + "/comments")).length,
         1,

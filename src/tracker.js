@@ -1,3 +1,4 @@
+import { catalog } from "./catalog.js";
 import { publicReader } from "./gitlab.js";
 
 const enc = encodeURIComponent;
@@ -63,6 +64,7 @@ export function tracker({
   owner,
   name,
   publicGitlab,
+  copyCatalog,
   extras,
   graphql,
 }) {
@@ -302,6 +304,10 @@ export function tracker({
     else await save({ ...item, state: "closed" }, item);
   }
   return {
+    catalog:
+      copyCatalog !== false &&
+      (gh || gl || forge) &&
+      catalog({ call, list }, base, dialect),
     items,
     read,
     comments,

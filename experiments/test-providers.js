@@ -587,3 +587,100 @@ test("GitLab public labels, milestones and release collections include paginated
   );
   assert.match(calls[9].url.searchParams.get("query"), /after: "next"/);
 });
+
+test("GitHub reuses labels, resolves milestone numbers and preserves local changes on replay", async () => {
+  const item = {
+    type: "pull",
+    number: 7,
+    raw: { labels: [{ name: "local" }] },
+  };
+  const source = {
+    raw: { labels: ["triage", "review"], milestone: { title: "next" } },
+  };
+  const { host, calls } = fixture({ provider: "github" }, [
+    [{ name: "Triage" }],
+    { name: "review" },
+    [],
+    { id: 33, number: 4 },
+    [],
+    {},
+  ]);
+  const api = host.tracker("x", {});
+  const actions = [];
+  const assign = await api.catalog({
+    records: [source],
+    actions,
+    extra: {
+      labels: [
+        { title: "review", color: "#123456", description: "from GitLab" },
+      ],
+      milestones: [{ title: "next", due_date: "2026-03-04" }],
+    },
+  });
+  const state = await assign(source, item);
+  assert.deepEqual(calls[1].body, {
+    name: "review",
+    color: "123456",
+    description: "from GitLab",
+  });
+  assert.equal(calls[3].body.due_on, "2026-03-04T00:00:00Z");
+  assert.equal(calls[4].url.pathname, "/repos/dev/x/issues/7/labels");
+  assert.deepEqual(calls[4].body, { labels: ["Triage", "review"] });
+  assert.deepEqual(calls[5].body, { milestone: 4 });
+  await assign(
+    source,
+    { ...item, raw: { labels: [], milestone: { title: "local" } } },
+    state,
+  );
+  assert.equal(calls.length, 6);
+});
+
+test("GitLab appends labels and references destination milestone IDs on merge requests", async () => {
+  const record = {
+    raw: {
+      labels: [{ name: "enhancement", color: "aabbcc" }],
+      milestone: { id: 5, title: "next", state: "closed" },
+    },
+  };
+  const { host, calls } = fixture({ provider: "gitlab" }, [
+    [],
+    { name: "enhancement" },
+    [],
+    { id: 20, title: "next" },
+    {},
+    {},
+  ]);
+  const assign = await host
+    .tracker("x", {})
+    .catalog({ records: [record], actions: [] });
+  await assign(record, { type: "pull", number: 3, raw: {} });
+  assert.equal(calls[1].body.color, "#aabbcc");
+  assert.deepEqual(calls[4].body, { state_event: "close" });
+  assert.equal(
+    calls[5].url.pathname,
+    "/api/v4/projects/dev%2Fx/merge_requests/3",
+  );
+  assert.deepEqual(calls[5].body, {
+    add_labels: "enhancement",
+    milestone_id: 20,
+  });
+});
+
+test("Forgejo dry runs plan labels without creating them, and writes use numeric IDs", async () => {
+  const record = { raw: { labels: ["task"], milestone: { title: "first" } } };
+  const { host, calls } = fixture(
+    { provider: "forgejo", web: "https://example.org" },
+    [[], [], [{ id: 12, name: "task" }], [{ id: 31, title: "first" }], [], {}],
+  );
+  const catalog = host.tracker("x", {}).catalog;
+  const actions = [];
+  const args = { records: [record], actions };
+  const plan = await catalog({ ...args, dryRun: true });
+  await plan(record, { type: "issue", number: 1, raw: {} });
+  assert.equal(calls.length, 2);
+  assert.ok(actions.includes("create label task"));
+  const assign = await catalog(args);
+  await assign(record, { type: "issue", number: 1, raw: {} });
+  assert.deepEqual(calls[4].body, { labels: [12] });
+  assert.deepEqual(calls[5].body, { milestone: 31 });
+});

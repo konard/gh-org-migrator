@@ -274,6 +274,7 @@ export function endpoint(config, transport) {
             name,
             extras: config.extras,
             graphql: config.graphql,
+            copyCatalog: config.catalog,
             publicGitlab:
               gl &&
               !config.tokenEnv &&

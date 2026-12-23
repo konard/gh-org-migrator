@@ -154,6 +154,7 @@ function index(rows) {
 export async function reconcile({
   api,
   records,
+  extra,
   sourceId,
   branches,
   autoFix = false,
@@ -162,7 +163,9 @@ export async function reconcile({
   persist = () => {},
 }) {
   const actions = [];
-  const existing = await api.items();
+  const existing = records.length ? await api.items() : [];
+  const assign =
+    api.catalog && (await api.catalog({ records, extra, dryRun, actions }));
   const groups = index(existing);
   const seen = new Set();
   let actor;
@@ -270,6 +273,14 @@ export async function reconcile({
       continue;
     }
     remember(key, current);
+    if (assign && pristine(current) && keyOf(current) === key) {
+      const previous = ledger[key]?.catalog;
+      const applied = await assign(source, current, previous);
+      if (applied && JSON.stringify(previous) !== JSON.stringify(applied)) {
+        ledger[key].catalog = applied;
+        persist(ledger);
+      }
+    }
     const notes = await api.comments(current);
     const noteGroups = index(notes);
     for (const [type, note] of discussion(source)) {

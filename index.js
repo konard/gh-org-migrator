@@ -145,7 +145,7 @@ async function once(config, from, to, plan, log) {
   git.prune();
   log(`${name} → ${dest}: ${git.changes.length} ref changes (backup ${dir})`);
   const api = to.tracker(dest, targetRepo);
-  if (!api || !data.records.length) return;
+  if (!api || (!data.records.length && !api.catalog)) return;
   const state = join(dir, "identities.json");
   const ledger = existsSync(state)
     ? JSON.parse(readFileSync(state, "utf8"))
@@ -153,6 +153,7 @@ async function once(config, from, to, plan, log) {
   const actions = await reconcile({
     api,
     records: data.records,
+    extra: data.extra,
     sourceId: data.sourceId,
     branches: git.branches,
     autoFix,
