@@ -279,6 +279,17 @@ export function tracker({
     save,
     comment,
     remove,
+    removeComment: gf
+      ? undefined
+      : (parent, note) => {
+          const prefix =
+            gl || bb
+              ? discussion(parent)
+              : collection(
+                  gitee || dialect === "gitcode" ? parent.type : "issue",
+                ) + "/comments";
+          return call(prefix + "/" + enc(note.number), "DELETE");
+        },
     issueEnabled,
     pullsEnabled,
     get: async (item) => normalize(await call(path(item)), item.type),
