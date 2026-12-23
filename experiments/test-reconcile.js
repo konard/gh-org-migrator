@@ -179,3 +179,33 @@ test("adopt historical attribution and never match by title alone", async () => 
   );
   assert.match(old.body, /git-hosting-sync:/);
 });
+
+test("resume an interrupted close and avoid rewriting unchanged identities", async () => {
+  const { api, items, source, run } = fixture();
+  const save = api.save;
+  let writes = 0;
+  const persist = () => writes++;
+  source.state = "closed";
+  api.save = async (item, old) => {
+    if (old) throw Error("offline");
+    return save(item);
+  };
+  await assert.rejects(run({ persist }), /offline/);
+  api.save = save;
+  await run({ persist });
+  await run({ persist });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].state, "closed");
+  assert.equal(writes, 1);
+});
+
+test("do not remove a duplicate comment with a reaction", async () => {
+  const { api, source, notes, run } = fixture();
+  source.comments = [{ number: 12, body: "reply" }];
+  await run();
+  const entries = notes.get(1);
+  entries.push({ ...entries[0], number: 3 });
+  api.commentReactions = async () => [{ id: 123 }];
+  await run({ autoFix: true });
+  assert.equal(notes.get(1).length, 2);
+});

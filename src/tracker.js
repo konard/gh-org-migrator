@@ -289,10 +289,28 @@ export function tracker({
     pullsEnabled,
     get: async (item) => normalize(await call(path(item)), item.type),
     me: async () => id(await call("/user")),
+    commentReactions: async (parent, note) =>
+      gl
+        ? list(discussion(parent) + "/" + enc(note.number) + "/award_emoji")
+        : gh || forge
+          ? list(
+              collection("issue") +
+                "/comments/" +
+                enc(note.number) +
+                "/reactions",
+            )
+          : [],
     reactions: async (item) =>
-      forge || gh
-        ? list(collection("issue") + "/" + enc(item.number) + "/reactions")
-        : [],
-    reviews: async (item) => (gh || forge ? list(path(item) + "/reviews") : []),
+      gl
+        ? list(path(item) + "/award_emoji")
+        : forge || gh
+          ? list(collection("issue") + "/" + enc(item.number) + "/reactions")
+          : [],
+    reviews: async (item) => {
+      if (gl) return (await call(path(item) + "/approvals")).approved_by;
+      if (gh || forge || dialect === "gitcode")
+        return list(path(item) + "/reviews");
+      return item.raw.participants ?? [];
+    },
   };
 }

@@ -75,7 +75,13 @@ function untouched(raw, actor) {
     !raw.pinned &&
     !raw.pull_request &&
     !raw.sub_issues_summary?.total &&
-    !raw.replies?.length
+    !raw.replies?.length &&
+    !raw.reactions?.length &&
+    !raw.task_completion_status?.count &&
+    !raw.time_stats?.total_time_spent &&
+    !raw.due_date &&
+    !raw.weight &&
+    !raw.closed_by
   );
 }
 
@@ -154,7 +160,8 @@ export async function reconcile({
   let actor;
   const me = () => (actor ??= api.me());
   function remember(key, row) {
-    if (dryRun || !row?.number) return;
+    if (dryRun || !row?.number || (ledger[key] && same(ledger[key], row)))
+      return;
     ledger[key] = { type: row.type, number: row.number };
     persist(ledger);
   }
@@ -168,6 +175,7 @@ export async function reconcile({
     seen.add(key);
     const matches = groups.get(key) ?? [];
     let current = select(existing, matches, key);
+    let adopted = false;
     const legacy =
       source.url &&
       existing.filter(
@@ -200,6 +208,7 @@ export async function reconcile({
         continue;
       }
       current = exact[0];
+      adopted = true;
       if (autoFix)
         for (const copy of exact.slice(1)) {
           if (
@@ -218,11 +227,18 @@ export async function reconcile({
       }
       actions.push("create " + label + " as " + kind);
       if (dryRun) continue;
-      current = await api.save(next);
+      // Many hosts can only create open issues. Make the intermediate
+      // state replayable if the second request fails after the POST.
+      if (next.state === "closed") {
+        current = await api.save(
+          desired(key, { ...source, state: "open" }, kind),
+        );
+        remember(key, current);
+        current = await api.save(next, current);
+      } else current = await api.save(next);
     } else if (current.body !== next.body || !pristine(current)) {
       if (
-        (legacy?.includes(current) ||
-          (keyOf(current) === key && pristine(current))) &&
+        (adopted || (keyOf(current) === key && pristine(current))) &&
         owned(current.raw, await me())
       ) {
         actions.push("update " + label);
@@ -230,6 +246,10 @@ export async function reconcile({
       } else {
         actions.push("preserve edited " + label);
       }
+    }
+    if (!adopted && current.body !== next.body && keyOf(current) !== key) {
+      // The ledger still prevents re-creation, but the original marker is gone.
+      continue;
     }
     remember(key, current);
     const notes = await api.comments(current);
@@ -278,7 +298,9 @@ export async function reconcile({
           if (
             fresh?.body !== wanted.body ||
             !untouched(fresh.raw, await me()) ||
-            !api.removeComment
+            !api.removeComment ||
+            (api.commentReactions &&
+              (await api.commentReactions(current, fresh)).length)
           )
             continue;
           actions.push("remove duplicate comment " + label);
