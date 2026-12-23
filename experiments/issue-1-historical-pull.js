@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "issue-1-historical-"));
 try {

@@ -89,7 +89,7 @@ export async function pullAndMergeOriginBranch(git, repoDir, branchName) {
       } catch (abortError) {
         throw new Error(
           `Could not synchronize origin/${branchName}: ${error.message}\nCould not abort the merge: ${abortError.message}`,
-          { cause: error },
+          { cause: abortError },
         );
       }
     }

@@ -27,7 +27,8 @@ export function runPushCodeCLI({
   try {
     const env = {
       ...process.env,
-      GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
+      HOME: directory,
+      GIT_CONFIG_GLOBAL: path.join(directory, ".gitconfig"),
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
       GITHUB_ACCESS_TOKEN: "fixture-access-token",
@@ -63,7 +64,8 @@ export function runPushCodeCLI({
     let entrypoint = path.join(repositoryDir, script);
     if (scriptSource) {
       entrypoint = path.join(directory, "historical-script.mjs");
-      fs.writeFileSync(entrypoint, scriptSource);
+      // simple-git v4 exposes the same factory as a named export.
+      fs.writeFileSync(entrypoint, scriptSource.replace('import simpleGit from "simple-git"', 'import { simpleGit } from "simple-git"'));
       fs.symlinkSync(path.join(repositoryDir, "node_modules"), path.join(directory, "node_modules"));
       fs.symlinkSync(path.join(repositoryDir, "lib.js"), path.join(directory, "lib.js"));
     }
