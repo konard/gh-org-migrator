@@ -1,0 +1,16 @@
+{
+  "source": {
+    "provider": "forgejo",
+    "web": "https://forge.example.org",
+    "kind": "org",
+    "owner": "team",
+    "repo": "project"
+  },
+  "target": {
+    "provider": "radicle",
+    "kind": "user",
+    "owner": "backup",
+    "git": "rad://REPLACE_WITH_REPOSITORY_ID"
+  },
+  "archiveBranch": "backup/metadata"
+}

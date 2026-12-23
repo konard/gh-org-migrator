@@ -1,0 +1,15 @@
+{
+  "source": {
+    "provider": "github",
+    "kind": "user",
+    "owner": "example-user",
+    "repo": "project"
+  },
+  "target": {
+    "provider": "github",
+    "kind": "user",
+    "owner": "example-user",
+    "repo": "project-backup",
+    "tokenEnv": "TARGET_TOKEN"
+  }
+}
