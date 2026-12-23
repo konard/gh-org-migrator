@@ -214,10 +214,6 @@ export function prepareMirror({
     }
   function push(specs) {
     if (dryRun) return;
-    if (lfs && specs.length && specs[0][0] !== ":") {
-      run("lfs", "fetch", "--all", source);
-      run("lfs", "push", "--all", target, ...desired.values());
-    }
     for (let i = 0; i < specs.length; i += 256) {
       const batch = specs.slice(i, i + 256);
       const guards = batch
@@ -227,7 +223,39 @@ export function prepareMirror({
     }
   }
   return {
-    update: () => push(changes.slice(0, updates)),
+    update: () => {
+      if (lfs && !dryRun) {
+        // Git LFS resolves endpoints by remote name. Limit the transfer to
+        // source tips, excluding cached history, private review refs and JSON.
+        const tips = [
+          ...new Set(
+            [...desired].filter(([ref]) => ref !== archive).map(([, id]) => id),
+          ),
+        ];
+        for (let i = 0; i < tips.length; i += 256) {
+          const batch = tips.slice(i, i + 256);
+          run(
+            "-c",
+            "remote.sync-source.url=" + source,
+            "lfs",
+            "fetch",
+            "--all",
+            "sync-source",
+            ...batch,
+          );
+          run(
+            "-c",
+            "remote.sync-target.url=" + target,
+            "lfs",
+            "push",
+            "--all",
+            "sync-target",
+            ...batch,
+          );
+        }
+      }
+      push(changes.slice(0, updates));
+    },
     prune: () => push(changes.slice(updates)),
     changes,
     branches: [...desired.keys()]

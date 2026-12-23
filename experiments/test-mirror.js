@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mirror } from "../src/git.js";
@@ -70,3 +70,38 @@ test("a real mirror preserves refs, history and destination-only work unless exa
   assert.throws(() => sync({ ...archive, archiveBranch: "main" }), /collides/);
   assert.throws(() => sync({ target: source }), /identical/);
 });
+
+test(
+  "LFS backups transfer the object behind the pointer",
+  { skip: spawnSync("git", ["lfs", "version"]).status !== 0, timeout: 30000 },
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), "mirror-lfs-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const [source, target, dir] = ["source", "target", "cache"].map((n) =>
+      join(root, n),
+    );
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=A", "-c", "user.email=a@example.org", ...args],
+        { cwd: root, encoding: "utf8" },
+      ).trim();
+    const src = (...args) => git("-C", source, ...args);
+    git("init", "-q", "-b", "main", source);
+    git("init", "-q", "--bare", "-b", "main", target);
+    src("lfs", "install", "--local");
+    src("lfs", "track", "*.bin");
+    writeFileSync(join(source, "tiny.bin"), "contents");
+    src("add", ".");
+    src("commit", "-qm", "add LFS");
+    assert.match(src("show", "HEAD:tiny.bin"), /^version https:\/\/git-lfs/);
+    mirror({ source, target, dir, lfs: true });
+    git("clone", "-q", "--no-checkout", target, "restore");
+    git("-C", "restore", "lfs", "install", "--local");
+    git("-C", "restore", "checkout", "-q", "main");
+    assert.equal(
+      readFileSync(join(root, "restore/tiny.bin"), "utf8"),
+      "contents",
+    );
+  },
+);
