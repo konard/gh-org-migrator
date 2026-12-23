@@ -5,6 +5,7 @@ import path from "path";
 import { config } from "dotenv";
 import simpleGit from "simple-git";
 import inquirer from "inquirer";
+import { pullSourceBranch } from "./pull-source-branch.js";
 import { sleep, readJSON } from "./lib.js";
 
 // Load environment variables
@@ -55,53 +56,66 @@ export async function createLocalTrackingBranches(repoDir) {
   }
 }
 
-// Pull all local branches with fallback strategies for fast-forward failures
+// Check whether neither the local clone nor its origin remote has any branch
+export async function isEmptyRepository(repoDir) {
+  const remoteBranches = await git.cwd(repoDir).branch(["-r"]);
+  const localBranches = await git.cwd(repoDir).branchLocal();
+  return remoteBranches.all.length <= 0 && localBranches.all.length <= 0;
+}
+
+// Pull all local branches
 export async function pullAllLocalBranches(repoDir) {
-  const localBranches = await git.branchLocal();
+  const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branch of localBranches.all) {
     await git.cwd(repoDir).checkout(branch);
-    try {
-      // Strategy 1: Try fast-forward only pull first
-      await git
-        .cwd(repoDir)
-        .pull({ "--ff-only": null, "--strategy-option": "theirs" });
-      console.log(`Pulled latest changes for branch: ${branch}`);
-    } catch (error) {
-      console.log(
-        `Fast-forward pull failed for branch ${branch}: ${error.message}`,
-      );
+    await pullSourceBranch(git, repoDir, branch, pullAndMergeOriginBranch);
+  }
+}
 
+// Name the remote branch explicitly; replacing origin removes upstream settings.
+async function pullAndMergeOriginBranch(repoDir, branchName) {
+  const mergeHeadPath = path.resolve(
+    repoDir,
+    (await git.cwd(repoDir).raw(["rev-parse", "--git-path", "MERGE_HEAD"])).trim(),
+  );
+  if (fs.existsSync(mergeHeadPath)) {
+    throw new Error(`Finish the existing merge before retrying branch ${branchName}.`);
+  }
+  if (!(await git.cwd(repoDir).status()).isClean()) {
+    throw new Error(`Commit or stash local changes before retrying branch ${branchName}.`);
+  }
+
+  console.log(`Pulling and merging latest changes from origin/${branchName}...`);
+  try {
+    // Explicitly merge rather than rebase, including when pull.ff=only is configured.
+    await git.cwd(repoDir).pull("origin", branchName, {
+      "--no-rebase": null,
+      "--ff": null,
+      "--no-edit": null,
+    });
+    console.log(`Successfully pulled latest changes for branch: ${branchName}`);
+  } catch (error) {
+    if (fs.existsSync(mergeHeadPath)) {
       try {
-        // Strategy 2: Reset to remote branch (handles divergent histories)
-        console.log(`Attempting reset to origin/${branch}...`);
-        await git.cwd(repoDir).reset(["--hard", `origin/${branch}`]);
-        console.log(`Reset successful for branch: ${branch}`);
-      } catch (resetError) {
-        console.log(
-          `Reset failed for branch ${branch}: ${resetError.message}`,
+        await git.cwd(repoDir).raw(["merge", "--abort"]);
+      } catch (abortError) {
+        throw new Error(
+          `Could not synchronize origin/${branchName}: ${error.message}\nCould not abort the merge: ${abortError.message}`,
+          { cause: error },
         );
-
-        try {
-          // Strategy 3: Stash local changes then reset
-          console.log(`Attempting stash + reset for branch ${branch}...`);
-          await git.cwd(repoDir).stash();
-          await git.cwd(repoDir).reset(["--hard", `origin/${branch}`]);
-          console.log(`Stash + reset successful for branch: ${branch}`);
-        } catch (stashResetError) {
-          console.error(
-            `All pull strategies failed for branch ${branch}: ${stashResetError.message}`,
-          );
-          // Continue with other branches instead of failing completely
-        }
       }
     }
+    throw new Error(
+      `Could not synchronize origin/${branchName}; push was not retried. Resolve the branch histories before running again.\n${error.message}`,
+      { cause: error },
+    );
   }
 }
 
 // Push all local branches
 export async function pushAllLocalBranches(repoDir) {
   let branchesAlreadyUpdated = true;
-  const localBranches = await git.branchLocal();
+  const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branchName of localBranches.all) {
     // console.log({ remoteBranchName: branchName })
     await git.cwd(repoDir).checkout(branchName);
@@ -126,19 +140,26 @@ export async function pushAllLocalBranches(repoDir) {
         tryAgain = false;
       } catch (error) {
         console.error(
-          `Error pulling latest changes for branch: ${branchName}: ${error.message}`,
+          `Error pushing latest changes for branch: ${branchName}: ${error.message}`,
         );
+        const needsSynchronization =
+          /\[rejected\]\s+\((?:non-fast-forward|fetch first)\)/.test(error.message);
         const { confirm } = await inquirer.prompt([
           {
             type: "confirm",
             name: "confirm",
-            message: `Do you want to try push latest changes to ${branchName} branch again?`,
+            message: needsSynchronization
+              ? `Pull and merge origin/${branchName} before retrying the push?`
+              : `Do you want to try push latest changes to ${branchName} branch again?`,
             default: false,
           },
         ]);
         tryAgain = confirm;
         if (!tryAgain) {
-          process.exit(1);
+          throw error;
+        }
+        if (needsSynchronization) {
+          await pullAndMergeOriginBranch(repoDir, branchName);
         }
       }
     } while (tryAgain);
@@ -167,6 +188,13 @@ export async function pushCodeChangesForRepository(repositoryName) {
       );
 
     await fetchAllBranches(repoDir);
+
+    // Empty repositories have no commits to push, and git refuses to push
+    // nothing ("There is no tracking information", "No refs in common").
+    if (await isEmptyRepository(repoDir)) {
+      console.log(`Repository ${repositoryName} is empty, nothing to push.`);
+      return;
+    }
 
     await createLocalTrackingBranches(repoDir);
 

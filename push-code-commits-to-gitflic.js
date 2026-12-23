@@ -5,6 +5,7 @@ import path from "path";
 import { config } from "dotenv";
 import simpleGit from "simple-git";
 import inquirer from "inquirer";
+import { pullSourceBranch } from "./pull-source-branch.js";
 import { sleep, readJSON, gitFlicifyRepositoryName } from "./lib.js";
 
 // Load environment variables
@@ -55,53 +56,26 @@ async function createLocalTrackingBranches(repoDir) {
   }
 }
 
-// Pull all local branches with fallback strategies for fast-forward failures
+// Check whether neither the local clone nor its origin remote has any branch
+async function isEmptyRepository(repoDir) {
+  const remoteBranches = await git.cwd(repoDir).branch(["-r"]);
+  const localBranches = await git.cwd(repoDir).branchLocal();
+  return remoteBranches.all.length <= 0 && localBranches.all.length <= 0;
+}
+
+// Pull all local branches
 async function pullAllLocalBranches(repoDir) {
-  const localBranches = await git.branchLocal();
+  const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branch of localBranches.all) {
     await git.cwd(repoDir).checkout(branch);
-    try {
-      // Strategy 1: Try fast-forward only pull first
-      await git
-        .cwd(repoDir)
-        .pull({ "--ff-only": null, "--strategy-option": "theirs" });
-      console.log(`Pulled latest changes for branch: ${branch}`);
-    } catch (error) {
-      console.log(
-        `Fast-forward pull failed for branch ${branch}: ${error.message}`,
-      );
-
-      try {
-        // Strategy 2: Reset to remote branch (handles divergent histories)
-        console.log(`Attempting reset to origin/${branch}...`);
-        await git.cwd(repoDir).reset(["--hard", `origin/${branch}`]);
-        console.log(`Reset successful for branch: ${branch}`);
-      } catch (resetError) {
-        console.log(
-          `Reset failed for branch ${branch}: ${resetError.message}`,
-        );
-
-        try {
-          // Strategy 3: Stash local changes then reset
-          console.log(`Attempting stash + reset for branch ${branch}...`);
-          await git.cwd(repoDir).stash();
-          await git.cwd(repoDir).reset(["--hard", `origin/${branch}`]);
-          console.log(`Stash + reset successful for branch: ${branch}`);
-        } catch (stashResetError) {
-          console.error(
-            `All pull strategies failed for branch ${branch}: ${stashResetError.message}`,
-          );
-          // Continue with other branches instead of failing completely
-        }
-      }
-    }
+    await pullSourceBranch(git, repoDir, branch);
   }
 }
 
 // Push all local branches
 async function pushAllLocalBranches(repoDir) {
   let branchesAlreadyUpdated = true;
-  const localBranches = await git.branchLocal();
+  const localBranches = await git.cwd(repoDir).branchLocal();
   for (const branchName of localBranches.all) {
     // console.log({ remoteBranchName: branchName })
     await git.cwd(repoDir).checkout(branchName);
@@ -153,6 +127,7 @@ async function pushRepository(repositoryName) {
     console.error(`Repository directory not found: ${repoDir}`);
     process.exit(1);
   }
+  const updatedRepositoryName = gitFlicifyRepositoryName(repositoryName);
   try {
     console.log(
       `Pushing repository ${repositoryName} to organization ${TARGET_ORGANIZATION}...`,
@@ -168,11 +143,16 @@ async function pushRepository(repositoryName) {
 
     await fetchAllBranches(repoDir);
 
+    // Empty repositories have no commits to push, and git refuses to push
+    // nothing ("There is no tracking information", "No refs in common").
+    if (await isEmptyRepository(repoDir)) {
+      console.log(`Repository ${updatedRepositoryName} is empty, nothing to push.`);
+      return;
+    }
+
     await createLocalTrackingBranches(repoDir);
 
     await pullAllLocalBranches(repoDir);
-
-    const updatedRepositoryName = gitFlicifyRepositoryName(repositoryName);
 
     await git.cwd(repoDir).removeRemote("origin");
     await git
