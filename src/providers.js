@@ -1,5 +1,6 @@
 import { gitFlicifyRepositoryName } from "../lib.js";
 import { client } from "./http.js";
+import { azure } from "./azure.js";
 import { radicle } from "./radicle.js";
 import { tracker } from "./tracker.js";
 
@@ -26,7 +27,7 @@ const profiles = {
   crada: ["git", null],
   radicle: ["git", null],
   "radicle-http": ["radicle", null, "/api/v1"],
-  "azure-devops": ["git", "dev.azure.com"],
+  "azure-devops": ["azure", "dev.azure.com", "https://dev.azure.com"],
   "aws-codecommit": ["git", null],
   "gitlab-jihu": ["gitlab", "jihulab.com", "/api/v4"],
   gitlink: ["git", "www.gitlink.org.cn"],
@@ -79,6 +80,8 @@ export function endpoint(config, transport) {
       (suffix.startsWith("/") ? web && web + suffix : !config.web && suffix));
   if (!gitOnly && !api) throw Error("Set api for custom hosts");
   const http = !gitOnly && client({ ...config, api, dialect }, transport);
+  if (dialect === "azure")
+    return azure({ ...config, web, api }, http, validPart);
   if (dialect === "radicle") return radicle(config, http, validPart);
   const key = enc(owner);
   function path(name) {

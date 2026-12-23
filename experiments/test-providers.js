@@ -280,3 +280,42 @@ test("GitHub deletes a confirmed duplicate by its global ID and propagates Graph
   assert.deepEqual(calls[0].body.variables, { id: "node-1" });
   await assert.rejects(api.remove(issue), /refused/);
 });
+
+test("Azure Repos reads full PR descriptions, threads and linked work items only", async () => {
+  const raw = {
+    pullRequestId: 2,
+    title: "Review",
+    description: "x".repeat(450),
+    sourceRefName: "refs/heads/feature",
+    targetRefName: "refs/heads/main",
+    status: "active",
+    createdBy: { id: 1 },
+  };
+  const { host, calls } = fixture(
+    { provider: "azure-devops", owner: "dev/team" },
+    [
+      { value: [{ name: "repo" }] },
+      { value: [{ pullRequestId: 2, description: "truncated" }] },
+      raw,
+      { value: [{ id: 7, comments: [{ id: 3, content: "reply" }] }] },
+      { value: [{ id: "4" }] },
+      { id: 4, fields: { "System.Title": "bug", "System.State": "Done" } },
+      { comments: [{ id: 5, text: "hello" }] },
+      { ...raw, status: "abandoned" },
+      { id: 1, comments: [{ id: 2 }] },
+    ],
+  );
+  assert.deepEqual(await host.discover(), ["repo"]);
+  const api = host.tracker("repo");
+  const {
+    records: [pr, issue],
+  } = await api.read();
+  assert.equal(pr.body.length, 450);
+  assert.equal(pr.comments[0].number, "7/3");
+  assert.equal(issue.comments[0].body, "hello");
+  assert.equal(issue.state, "closed");
+  assert.equal(calls[1].url.searchParams.get("searchCriteria.status"), "all");
+  await api.save({ ...pr, state: "closed" }, pr);
+  assert.equal(calls[7].body.status, "abandoned");
+  assert.deepEqual(await api.comment(pr, "message"), { id: "1/2" });
+});
