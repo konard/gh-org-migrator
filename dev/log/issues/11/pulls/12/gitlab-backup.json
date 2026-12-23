@@ -1,0 +1,32 @@
+{
+  "sourceId": "https://gitlab.com/gitlab-examples/review-apps-nomad.git",
+  "refs": {
+    "refs/heads/main": "ca372c778be7aaed5e82d3be24e98c3f10a465af"
+  },
+  "reviews": {},
+  "records": [
+    {
+      "number": 1,
+      "type": "issue",
+      "state": "open",
+      "comments": 0
+    },
+    {
+      "number": 2,
+      "type": "pull",
+      "state": "closed",
+      "comments": 0
+    },
+    {
+      "number": 1,
+      "type": "pull",
+      "state": "closed",
+      "comments": 7
+    }
+  ],
+  "extra": {
+    "labels": 0,
+    "milestones": 0,
+    "releases": 0
+  }
+}

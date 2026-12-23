@@ -1,3 +1,5 @@
+import { publicReader } from "./gitlab.js";
+
 const enc = encodeURIComponent;
 const who = (row) => row.user ?? row.author ?? row.reporter;
 const author = (row) =>
@@ -59,6 +61,8 @@ export function tracker({
   base,
   repo,
   owner,
+  name,
+  publicGitlab,
   extras,
   graphql,
 }) {
@@ -121,8 +125,20 @@ export function tracker({
     if (bb || gitee || dialect === "gitcode") return path(item) + "/comments";
     return collection("issue") + "/" + enc(item.number) + "/comments";
   }
+  const publicApi =
+    publicGitlab && publicReader(call, publicGitlab, owner + "/" + name);
+  const restricted = (error) => error.status === 401 || error.status === 403;
+  let usePublicNotes = false;
   async function comments(item) {
-    const notes = await list(discussion(item));
+    if (usePublicNotes) return publicApi.notes(item);
+    let notes;
+    try {
+      notes = await list(discussion(item));
+    } catch (error) {
+      if (!publicApi || !restricted(error)) throw error;
+      usePublicNotes = true;
+      return publicApi.notes(item);
+    }
     return notes
       .flatMap((n) => [
         n.rootNote ? { ...n, ...n.rootNote } : n,
@@ -155,10 +171,20 @@ export function tracker({
     for (const resource of extras ??
       (gh || gl || forge ? ["labels", "milestones", "releases"] : [])) {
       if (!/^[\w-]+$/.test(resource)) throw Error("Invalid extra collection");
-      extra[resource] = await list(
-        base + "/" + resource,
-        resource === "milestones" && !gl ? { state: "all" } : {},
-      );
+      try {
+        extra[resource] = await list(
+          base + "/" + resource,
+          resource === "milestones" && !gl ? { state: "all" } : {},
+        );
+      } catch (error) {
+        if (
+          !publicApi ||
+          !restricted(error) ||
+          !["labels", "milestones", "releases"].includes(resource)
+        )
+          throw error;
+        extra[resource] = await publicApi[resource]();
+      }
     }
     return { records, extra };
   }

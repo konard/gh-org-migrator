@@ -274,6 +274,12 @@ export function endpoint(config, transport) {
             name,
             extras: config.extras,
             graphql: config.graphql,
+            publicGitlab:
+              gl &&
+              !config.tokenEnv &&
+              repo.visibility === "public" &&
+              /\/api\/v4\/?$/.test(api) &&
+              api.replace(/\/v4\/?$/, "/graphql"),
           })),
   };
 }

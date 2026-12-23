@@ -43,7 +43,7 @@ git-hosting-sync -c sync.json --watch 300 --auto-fix
 
 | Provider keys | API and transport |
 | --- | --- |
-| `github`, `gitlab`, `gitlab-cn`, `gitlab-jihu`, `gitlab-self-managed`, `moshub`, `framagit` | GitHub REST or GitLab v4. Set `tokenEnv` for GitLab notes even on public projects. Use the full path of a group or subgroup as owner |
+| `github`, `gitlab`, `gitlab-cn`, `gitlab-jihu`, `gitlab-self-managed`, `moshub`, `framagit` | GitHub REST or GitLab v4. Anonymous public GitLab projects can use GraphQL when REST restricts discussion or catalog reads. Set `tokenEnv` for private projects and writes. Use the full path of a group or subgroup as owner |
 | `azure-devops` | Use `organization/project` as owner. Azure Repos repositories, PRs and threads. Reads linked work items with comments unless `extras: []`. Work items stay in snapshots on Azure targets |
 | `forgejo`, `gitea`, `codeberg`, `gogs` | Forgejo-compatible v1. Supply `web` for private installations |
 | `gitee`, `gitcode`, `atomgit` | Gitee and GitCode v5 profiles |
@@ -62,6 +62,14 @@ The bare cache under `data/git-hosting-sync` (override with `directory`) contain
 ```bash
 git -C "$BACKUP_DIR" show refs/git-hosting-sync/archive:snapshot.json > snapshot.json
 git -C "$BACKUP_DIR" log refs/git-hosting-sync/archive
+```
+
+To try a [public GitLab backup](examples/gitlab-backup.json) without external writes, start with an empty local destination. The second pass should report zero changes if the project is unchanged.
+
+```bash
+git init --bare -b main data/backups/review-apps-nomad.git
+git-hosting-sync -c examples/gitlab-backup.json
+git -C data/backups/review-apps-nomad.git show backup/metadata:snapshot.json
 ```
 
 For a [restore from Git](examples/restore.json), point the source at the backup and set `source.archiveBranch` to the metadata branch. The tool reads the embedded snapshot and excludes that branch from code replication. Use a trusted archive and a dedicated target. To import a local JSON snapshot, set `source.snapshot` to its path and point the single source repository at the corresponding Git backup. Use `source.identity` to keep a stable source key if changing transport URLs. The JavaScript API exports `sync(config)` and `watch(config, { interval, signal })`.

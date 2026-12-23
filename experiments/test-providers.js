@@ -473,3 +473,117 @@ test("SourceCraft closes issues, publishes PRs and comments, and guards replies 
   await api.remove(pull);
   assert.equal(calls.at(-1).url.pathname, "/repos/dev/code/pulls/3/discard");
 });
+
+test("anonymous GitLab uses public GraphQL for REST-restricted notes and retains numeric identities", async () => {
+  const page = (key, num, next) => ({
+    data: {
+      project: {
+        [key]: {
+          notes: {
+            nodes: [
+              {
+                id: "gid://gitlab/Note/" + num,
+                body: "hello",
+                author: { username: "test" },
+                system: false,
+              },
+            ],
+            pageInfo: { endCursor: next, hasNextPage: !!next },
+          },
+        },
+      },
+    },
+  });
+  const { host, calls } = fixture(
+    {
+      provider: "gitlab",
+      web: "https://example.org/gl",
+      owner: "dev/sub",
+      extras: [],
+    },
+    [
+      [{ iid: 7, title: "issue", state: "opened" }],
+      [{ iid: 77, title: "PR", state: "opened" }],
+      new Response(null, { status: 401 }),
+      page("issue", 10, "abcd+/="),
+      page("issue", 11, null),
+      page("mergeRequest", 12, null),
+    ],
+  );
+  const { records } = await host.tracker("x", { visibility: "public" }).read();
+  assert.deepEqual(
+    records.map((r) => r.comments.map((n) => String(n.number))),
+    [["10", "11"], ["12"]],
+  );
+  assert.equal(records[0].comments[0].raw.id, "gid://gitlab/Note/10");
+  assert.equal(records[1].comments[0].author, "test");
+  assert.equal(calls[3].url.pathname, "/gl/api/graphql");
+  assert.match(calls[3].url.searchParams.get("query"), /dev\/sub\/x/);
+  assert.match(calls[4].url.searchParams.get("query"), /abcd\+\//);
+  assert.match(calls[5].url.searchParams.get("query"), /mergeRequest/);
+  assert.equal(calls[5].headers.Authorization, undefined);
+});
+
+test("incomplete GitLab public notes stop the backup and credentials never silently downgrade", async (t) => {
+  const note = { type: "pull", number: 3 };
+  const failed = new Response(null, { status: 401 });
+  const config = { provider: "gitlab" };
+  const partial = fixture(config, [
+    failed,
+    { errors: [{ message: "rate limited" }], data: { project: null } },
+  ]);
+  await assert.rejects(
+    partial.host.tracker("x", { visibility: "public" }).comments(note),
+    /GitLab.*notes/,
+  );
+  const privateRepo = fixture(config, [failed]);
+  await assert.rejects(
+    privateRepo.host.tracker("x", { visibility: "private" }).comments(note),
+    /401/,
+  );
+  assert.equal(privateRepo.calls.length, 1);
+  process.env.GL_TEST_TOKEN = "fake";
+  t.after(() => delete process.env.GL_TEST_TOKEN);
+  const authed = fixture({ ...config, tokenEnv: "GL_TEST_TOKEN" }, [failed]);
+  await assert.rejects(
+    authed.host.tracker("x", { visibility: "public" }).comments(note),
+    /401/,
+  );
+  assert.equal(authed.calls.length, 1);
+});
+
+test("GitLab public labels, milestones and release collections include paginated asset links", async () => {
+  const page = (nodes, endCursor = null) => ({
+    nodes,
+    pageInfo: { endCursor, hasNextPage: !!endCursor },
+  });
+  const project = (data) => ({ data: { project: data } });
+  const asset = (data) => project({ release: { assets: data } });
+  const denied = () => new Response(null, { status: 403 });
+  const { host, calls } = fixture({ provider: "gitlab" }, [
+    [],
+    [],
+    denied(),
+    project({ labels: page([{ title: "feature" }]) }),
+    denied(),
+    project({ milestones: page([{ iid: "5" }]) }),
+    denied(),
+    project({ releases: page([{ tagName: "v1", assets: { count: 3 } }]) }),
+    asset({ links: page([{ name: "a" }], "next") }),
+    asset({ links: page([{ name: "b" }]) }),
+    asset({ sources: page([{ format: "zip" }]) }),
+  ]);
+  const { extra } = await host.tracker("x", { visibility: "public" }).read();
+  assert.equal(extra.labels[0].title, "feature");
+  assert.equal(extra.milestones[0].iid, "5");
+  assert.deepEqual(
+    extra.releases[0].assets.links.map((r) => r.name),
+    ["a", "b"],
+  );
+  assert.equal(extra.releases[0].assets.sources[0].format, "zip");
+  assert.match(
+    calls[9].url.searchParams.get("query"),
+    /release\(tagName: "v1"\).*assets/,
+  );
+  assert.match(calls[9].url.searchParams.get("query"), /after: "next"/);
+});
