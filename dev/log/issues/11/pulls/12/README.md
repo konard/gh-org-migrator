@@ -78,6 +78,13 @@ Run from the root after `npm ci`. Use `npm run check` for static and tarball che
 | test-providers.js | Multi-page discovery, nested namespaces, cross-origin rejection, repeated pages, HAL discussions, GraphQL errors, Azure details and Radicle patches |
 | test-release.js | Highest bump, no-bump recovery, job permissions and simulated first publication and OIDC exchange. The actual first publish, transfer and npm authorization belong to the maintainer |
 
+### Follow-up failure reproductions
+
+- In test-reconcile.js a simultaneous source edit left the old pristine duplicate alongside the updated copy and a local edit. Compare the duplicate against the last verified text and the new text. Recheck the retained comment after the update. A failed canonical edit must leave its copies intact.
+- In test-sync.js restoring a backup copied an unrelated branch called `backup-only`. Restoring now matches the saved ref manifest and rejects mismatched tips even with exact mode. A second worker with an empty cache also encountered a non-fast-forward rejection on the archive branch. It now fetches that branch before writing and checks the snapshot tree, source identity and ancestry. The identity ledger and local history still require a persistent cache.
+- A public GitLab project returned 401 when reading REST notes. The public GraphQL path follows cursors and preserves numeric note IDs across the two interfaces. A response containing errors cannot become a successful partial snapshot. See test-providers.js and the [observed CLI results](gitlab-backup.json).
+- With a label and milestone on the source issue and PR, the native test found zero labels on the destination. The [Forgejo schema](https://codeberg.org/swagger.v1.json) uses local label and milestone IDs. Resolve names in the destination catalog before assigning them. Keep existing definitions and local activity, record previously assigned names and use additive APIs. Fixtures also verify GitHub milestone numbers and GitLab label names.
+
 ### Native Forgejo and Gitea round trips
 
 Run `FORGEJO=/path/to/forgejo node --test experiments/verify-forgejo.js` with a SQLite-enabled Forgejo binary as an unprivileged user. The test starts its own installed, registration-disabled instance on loopback with a temporary home and database, then stops the process and removes the test data. The verified [15.0.14 release](https://codeberg.org/forgejo/forgejo/releases/tag/v15.0.14) revealed two gaps in fixture coverage.
@@ -85,7 +92,7 @@ Run `FORGEJO=/path/to/forgejo node --test experiments/verify-forgejo.js` with a 
 - Immediately after the first push, Git advertised main and topic, but the API still reported an empty repository. A GET for the new target’s PRs returned 404. Waiting for indexed branches before requesting PRs fixed creation. Truly empty repositories skip the unsupported PR collection.
 - An empty issue reaction collection returned HTTP 200 and JSON null. Accept that encoding only on Forgejo reaction lists. Empty HTTP bodies and malformed objects still prevent cleanup.
 
-The final run used authenticated Git over HTTP and native API requests. One issue and one open PR with distinct comments arrived at the renamed private target. Replay created nothing. Of two injected duplicate issues only the clean copy was deleted. An issue title and state change and an edited source comment propagated without disturbing a local reply on the other copy. The same test passed with the [Gitea 28.5.0 binary](https://github.com/go-gitea/gitea/releases/tag/v28.5.0) supplied as FORGEJO, exercising their shared adapter. The CI fixture suites exercise both server behaviors without downloading a service binary.
+The final run used authenticated Git over HTTP and native API requests. One issue and one open PR with distinct comments, a shared triage label and the First release milestone arrived at the renamed private target. Replay created nothing. Of two injected duplicate issues only the clean copy was deleted. An issue title and state change and an edited source comment propagated without disturbing a local reply on the other copy. The same test passed with the [Gitea 28.5.0 binary](https://github.com/go-gitea/gitea/releases/tag/v28.5.0) supplied as FORGEJO, exercising their shared adapter. The CI fixture suites exercise both server behaviors without downloading a service binary.
 
 ### CI failures investigated
 
